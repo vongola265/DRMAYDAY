@@ -6,7 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-import org.springframework.jdbc.BadSqlGrammarException;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
@@ -27,6 +27,8 @@ public class MaydayAttachmentService {
     private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
     private final JdbcTemplate jdbc;
     private final MaydayAuthService auth;
+    private final Environment environment;
+    private final MasterDataStore catalog;
 
     @Value("${mayday.storage.path:target/mayday-uploads}")
     private String storageDirectory;
@@ -187,20 +189,29 @@ public class MaydayAttachmentService {
     }
 
     private boolean storageFailureEnabled() {
-        try {
-            return Boolean.TRUE.equals(jdbc.queryForObject(
-                    "SELECT COALESCE((SELECT enabled FROM mayday_test_hooks WHERE hook_name='minio_failure'),FALSE)", Boolean.class));
-        } catch (BadSqlGrammarException ignored) {
-            return false;
-        }
+        if (!testFixturesEnabled()) return false;
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT COALESCE((SELECT enabled FROM mayday_test_hooks WHERE hook_name='minio_failure'),FALSE)", Boolean.class));
     }
 
     private Boolean questionIsKnown(Long questionId) {
-        try {
-            return jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM mayday_test_questions WHERE question_id = ?)", Boolean.class, questionId);
-        } catch (BadSqlGrammarException ignored) {
-            return null;
+        if (testFixturesEnabled() && Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM mayday_test_questions WHERE question_id = ?)", Boolean.class, questionId))) {
+            return true;
         }
+        for (var template : catalog.list("templates")) {
+            for (var section : template.path("sections")) {
+                for (var question : section.path("questions")) {
+                    if (questionId.toString().equals(question.path("question_id").asText())
+                            || questionId.toString().equals(question.path("answer_question_id").asText())) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean testFixturesEnabled() {
+        return environment.getProperty("mayday.test.fixtures.enabled", Boolean.class, false);
     }
 
     private void validateFile(MultipartFile file) {
