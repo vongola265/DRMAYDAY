@@ -1,6 +1,8 @@
 -- Apply to an authorized PostgreSQL schema after the base Mayday schema.
 BEGIN;
 
+ALTER TABLE benhnhan ADD COLUMN IF NOT EXISTS nguoi_nha_dia_chi VARCHAR(255);
+
 ALTER TABLE nguoi DROP CONSTRAINT IF EXISTS ck_nguoi_gioi_tinh;
 ALTER TABLE nguoi ADD CONSTRAINT ck_nguoi_gioi_tinh CHECK (gioi_tinh IN ('Nam', 'Nu', 'Kh'));
 

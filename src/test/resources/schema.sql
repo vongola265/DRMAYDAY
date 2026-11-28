@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS benhnhan (
     bhyt_so_the VARCHAR(30),
     bhyt_gia_tri_den DATE,
     nguoi_nha_ho_ten_dia_chi TEXT,
+    nguoi_nha_dia_chi VARCHAR(255),
     nguoi_nha_so_dien_thoai VARCHAR(10)
 );
 

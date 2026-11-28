@@ -252,6 +252,10 @@ public class AuthenticationService {
 
     @Transactional
     public UserAdminResponse signup(RegisterRequest request) {
+        return userMapper.toUserAdminResponse(registerPatient(request));
+    }
+
+    TaiKhoan registerPatient(RegisterRequest request) {
         if (request.getHoTen() != null && request.getHoTen().matches("(?i).*<\\s*/?\\s*(script|iframe|img|svg|object|embed).*")) {
             throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Họ và tên chứa ký tự không hợp lệ");
         }
@@ -297,8 +301,7 @@ public class AuthenticationService {
         // 5.Tạo và lưu tài khoản vào bảng 'taikhoan' với mật khẩu đã mã hóa BCrypt
         TaiKhoan taiKhoan = TaiKhoan.builder().nguoi(nguoi).vaiTro(vaitTroMacDinh).tenDangNhap(username)
                 .matKhauMaHoa(passwordEncoder.encode(request.getMatKhau())).trangThaiHoatDong(true).build();
-        taiKhoan = taiKhoanRepository.save(taiKhoan);
-        return userMapper.toUserAdminResponse(taiKhoan);
+        return taiKhoanRepository.save(taiKhoan);
     }
 
     private String generateToken(TaiKhoan taiKhoan) {

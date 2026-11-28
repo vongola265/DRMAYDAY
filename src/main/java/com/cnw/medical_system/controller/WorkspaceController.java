@@ -1,12 +1,20 @@
 package com.cnw.medical_system.controller;
 
+import com.cnw.medical_system.dto.request.CreateWorkspacePatientRequest;
 import com.cnw.medical_system.dto.response.ApiResponse;
+import com.cnw.medical_system.dto.response.WorkspacePatientResponse;
+import com.cnw.medical_system.dto.response.WorkspaceVisitResponse;
 import com.cnw.medical_system.service.WorkspaceService;
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RequiredArgsConstructor
@@ -25,7 +33,26 @@ public class WorkspaceController {
     }
 
     @GetMapping("/workspace/patients")
-    public ApiResponse<List<Map<String, Object>>> patients(@RequestHeader("Authorization") String authorization) {
-        return ApiResponse.success(workspace.patients(authorization));
+    public ApiResponse<List<Map<String, Object>>> patients(@RequestHeader("Authorization") String authorization,
+            @RequestParam(defaultValue = "") String keyword, @RequestParam(defaultValue = "1") int page) {
+        return ApiResponse.success(workspace.patients(authorization, keyword, page));
+    }
+
+    @PostMapping("/workspace/patients")
+    public ApiResponse<WorkspacePatientResponse> createPatient(@RequestHeader("Authorization") String authorization,
+            @Valid @RequestBody CreateWorkspacePatientRequest request) {
+        return ApiResponse.success(workspace.createPatient(authorization, request));
+    }
+
+    @GetMapping("/workspace/patients/{id}")
+    public ApiResponse<WorkspacePatientResponse> patient(@RequestHeader("Authorization") String authorization,
+            @PathVariable long id) {
+        return ApiResponse.success(workspace.patient(authorization, id));
+    }
+
+    @GetMapping("/workspace/patients/{id}/visits")
+    public ApiResponse<List<WorkspaceVisitResponse>> visits(@RequestHeader("Authorization") String authorization,
+            @PathVariable long id) {
+        return ApiResponse.success(workspace.visits(authorization, id));
     }
 }

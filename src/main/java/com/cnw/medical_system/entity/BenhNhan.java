@@ -55,6 +55,9 @@ public class BenhNhan {
     @Column(name = "nguoi_nha_ho_ten_dia_chi", columnDefinition = "TEXT")
     String nguoiNhaHoTenDiaChi;
 
+    @Column(name = "nguoi_nha_dia_chi", length = 255)
+    String nguoiNhaDiaChi;
+
     @Column(name = "nguoi_nha_so_dien_thoai", length = 10)
     String nguoiNhaSoDienThoai;
 }

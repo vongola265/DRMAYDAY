@@ -1,6 +1,12 @@
 package com.cnw.medical_system.service;
 
+import com.cnw.medical_system.dto.request.CreateWorkspacePatientRequest;
+import com.cnw.medical_system.dto.response.WorkspacePatientResponse;
+import com.cnw.medical_system.dto.response.WorkspaceVisitResponse;
+import com.cnw.medical_system.entity.BenhNhan;
 import com.cnw.medical_system.exception.ApiContractException;
+import com.cnw.medical_system.repository.BenhNhanRepository;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class WorkspaceService {
     private final MaydayAuthService auth;
+    private final AuthenticationService registration;
+    private final BenhNhanRepository patientRepository;
     private final JdbcTemplate jdbc;
 
     @Transactional(readOnly = true)
@@ -28,15 +36,104 @@ public class WorkspaceService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> patients(String authorization) {
-        if (!auth.isStaff(auth.requireAccount(authorization))) {
-            throw new ApiContractException(HttpStatus.FORBIDDEN, "1009", "Danh sách bệnh nhân dành cho nhân viên y tế");
-        }
+    public List<Map<String, Object>> patients(String authorization, String keyword, int page) {
+        if (!auth.isStaff(auth.requireAccount(authorization))) throw denied();
+        if (page < 1) throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Trang không hợp lệ");
         return jdbc.query("""
                 SELECT b.ma_benh_nhan AS id,n.ho_ten AS full_name,n.so_dien_thoai AS phone
                 FROM benhnhan b JOIN nguoi n ON n.ma_nguoi=b.ma_benh_nhan
-                ORDER BY n.ho_ten,b.ma_benh_nhan LIMIT 200
+                WHERE strpos(lower(n.ho_ten), lower(?)) > 0 OR strpos(n.so_dien_thoai, ?) > 0
+                ORDER BY n.ho_ten,b.ma_benh_nhan LIMIT 200 OFFSET ?
                 """, (row, index) -> Map.<String, Object>of("id", row.getLong("id"),
-                "full_name", row.getString("full_name"), "phone", row.getString("phone")));
+                "full_name", row.getString("full_name"), "phone", row.getString("phone")),
+                keyword.strip(), keyword.strip(), (page - 1L) * 200);
+    }
+
+    @Transactional
+    public WorkspacePatientResponse createPatient(String authorization, CreateWorkspacePatientRequest request) {
+        if (!auth.isStaff(auth.requireAccount(authorization))) throw denied();
+        // A patient created by staff signs in with the supplied phone as the username.
+        request.setTenDangNhap(null);
+        var account = registration.registerPatient(request);
+        var person = account.getNguoi();
+        person.setNgaySinh(request.getDateOfBirth());
+        person.setDiaChiTinhTp(clean(request.getCityAddress()));
+        person.setDiaChiXaPhuong(clean(request.getCommuneAddress()));
+        person.setDiaChiSoNhaThonPho(clean(request.getHamletAddress()));
+
+        var patient = findPatient(person.getMaNguoi());
+        patient.setMaHis(clean(request.getMaHis()));
+        patient.setNgheNghiep(request.getCareer());
+        patient.setDanToc(clean(request.getEthnic()));
+        patient.setBhytSoThe(clean(request.getHealthInsuranceNumber()));
+        patient.setBhytGiaTriDen(request.getHealthInsuranceValidate());
+        patient.setNguoiNhaHoTenDiaChi(clean(request.getNextOfKinName()));
+        patient.setNguoiNhaDiaChi(clean(request.getNextOfKinAddress()));
+        patient.setNguoiNhaSoDienThoai(request.getNextOfKinPhone());
+        patientRepository.flush();
+        return patientData(patient);
+    }
+
+    @Transactional(readOnly = true)
+    public WorkspacePatientResponse patient(String authorization, long id) {
+        requirePatientAccess(authorization, id);
+        return patientData(findPatient(id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<WorkspaceVisitResponse> visits(String authorization, long id) {
+        requirePatientAccess(authorization, id);
+        findPatient(id);
+
+        // The older application persisted each session in phienkham. Java records a single
+        // consultation on hosobenhan itself, so include it only when no session exists there.
+        return jdbc.query("""
+                SELECT visit_id, record_id, visit_number, visit_date, record_type, doctor_id, doctor.ho_ten,
+                       summary, instructions
+                FROM (
+                    SELECT v.ma_phien_kham AS visit_id, r.ma_ho_so AS record_id, v.lan_kham_thu AS visit_number,
+                           v.ngay_kham AS visit_date, v.loai_benh_an AS record_type, v.ma_bac_si AS doctor_id,
+                           v.tom_tat_buoi_kham AS summary, v.dan_do AS instructions
+                    FROM phienkham v JOIN hosobenhan r ON r.ma_ho_so=v.ma_ho_so
+                    WHERE r.ma_benh_nhan=?
+                    UNION ALL
+                    SELECT NULL, r.ma_ho_so, 1, CAST(r.thoi_diem_tiep_nhan AS DATE), r.loai_benh_an, r.ma_bac_si,
+                           NULL, r.huong_xu_tri
+                    FROM hosobenhan r
+                    WHERE r.ma_benh_nhan=? AND r.thoi_diem_tiep_nhan IS NOT NULL AND r.ma_bac_si IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM phienkham v WHERE v.ma_ho_so=r.ma_ho_so)
+                ) history JOIN nguoi doctor ON doctor.ma_nguoi=history.doctor_id
+                ORDER BY visit_date DESC, record_id DESC, visit_number DESC
+                """, (row, index) -> new WorkspaceVisitResponse(row.getObject("visit_id", Long.class),
+                row.getLong("record_id"), row.getInt("visit_number"), row.getObject("visit_date", LocalDate.class),
+                row.getString("record_type"), row.getLong("doctor_id"), row.getString("ho_ten"),
+                row.getString("summary"), row.getString("instructions")), id, id);
+    }
+
+    private void requirePatientAccess(String authorization, long id) {
+        var actor = auth.requireAccount(authorization);
+        if (!auth.isStaff(actor) && actor.getNguoi().getMaNguoi() != id) throw denied();
+    }
+
+    private BenhNhan findPatient(long id) {
+        return patientRepository.findById(id).orElseThrow(() ->
+                new ApiContractException(HttpStatus.NOT_FOUND, "9992", "Không tìm thấy bệnh nhân"));
+    }
+
+    private WorkspacePatientResponse patientData(BenhNhan patient) {
+        var person = patient.getNguoi();
+        return new WorkspacePatientResponse(patient.getMaBenhNhan(), person.getHoTen(), person.getSoDienThoai(),
+                person.getNgaySinh(), person.getGioiTinh(), person.getDiaChiTinhTp(), person.getDiaChiXaPhuong(),
+                person.getDiaChiSoNhaThonPho(), patient.getMaHis(), patient.getNgheNghiep(), patient.getDanToc(),
+                patient.getBhytSoThe(), patient.getBhytGiaTriDen(), patient.getNguoiNhaHoTenDiaChi(),
+                patient.getNguoiNhaDiaChi(), patient.getNguoiNhaSoDienThoai());
+    }
+
+    private String clean(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    private ApiContractException denied() {
+        return new ApiContractException(HttpStatus.FORBIDDEN, "1009", "Không có quyền truy cập hồ sơ bệnh nhân");
     }
 }
