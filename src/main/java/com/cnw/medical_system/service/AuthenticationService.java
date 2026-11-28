@@ -21,9 +21,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import javax.management.RuntimeErrorException;
 
+import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.core.env.Environment;
 import com.cnw.medical_system.exception.ApiContractException;
@@ -62,7 +62,7 @@ public class AuthenticationService {
     // Khóa bí mật để ký token ( chuỗi phải dài tối thiểu 32 ký tự để đảm bảo chuẩn
     // SHA-256)
     PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
-    ConcurrentHashMap<String, Integer> failedLoginAttempts = new ConcurrentHashMap<>();
+    LoginThrottle loginThrottle = new LoginThrottle();
 
     // Quên mật khẩu: kiểm tra số điện thoại và cấp mã OTP
     @Transactional
@@ -95,8 +95,7 @@ public class AuthenticationService {
         // mã hóa BCrypt mật khẩu mới và lưu lại
         taiKhoan.setMatKhauMaHoa(passwordEncoder.encode(request.getMatKhauMoi()));
         taiKhoanRepository.save(taiKhoan);
-        failedLoginAttempts.remove(request.getSoDienThoai());
-        failedLoginAttempts.remove(taiKhoan.getTenDangNhap());
+        loginThrottle.clear(taiKhoan.getMaTaiKhoan());
         return "Đặt lại mật khẩu thành công ";
     }
 
@@ -221,31 +220,20 @@ public class AuthenticationService {
                 : !loginId.matches("^[a-zA-Z0-9_]{3,50}$"))) {
             throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Số điện thoại hoặc tên đăng nhập không hợp lệ");
         }
-        int attempts = failedLoginAttempts.getOrDefault(loginId, 0);
-        if (attempts >= 5) {
-            throw new ApiContractException(HttpStatus.FORBIDDEN, "1009",
-                    "Tài khoản tạm thời bị khóa do nhập sai mật khẩu quá nhiều lần");
-        }
-
-        // 1. tìm tài khoản theo tên đăng nhập hoặc số điện thoại
         TaiKhoan taiKhoan = taiKhoanRepository.findByTenDangNhap(loginId)
                 .or(() -> taiKhoanRepository.findByNguoi_SoDienThoai(loginId))
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản trên hệ thống"));
-        // 2. kiểm tra mật khẩu (so khớp mật khẩu thô và mật khẩu mã hóa Bcrypt)
-        boolean matches = passwordEncoder.matches(request.getMatKhau(), taiKhoan.getMatKhauMaHoa());
-        if (!matches) {
-            failedLoginAttempts.put(loginId, attempts + 1);
-            if (attempts + 1 >= 5) {
-                throw new ApiContractException(HttpStatus.FORBIDDEN, "1009",
-                        "Tài khoản tạm thời bị khóa do nhập sai mật khẩu quá nhiều lần");
-            }
-            throw new RuntimeException("Tên đăng nhập hoặc mật khẩu không chính xác");
-        }
-        // 3.Kiểm tra tài khoản có bị vô hiệu háo không
         if (!Boolean.TRUE.equals(taiKhoan.getTrangThaiHoatDong())) {
             throw new RuntimeException("Tài khoản của bạn hiện đang bị khóa");
         }
-        failedLoginAttempts.remove(loginId);
+
+        long accountId = taiKhoan.getMaTaiKhoan();
+        if (loginThrottle.isLocked(accountId, Instant.now())) throw temporarilyLocked();
+        if (!passwordEncoder.matches(request.getMatKhau(), taiKhoan.getMatKhauMaHoa())) {
+            if (loginThrottle.recordFailure(accountId, Instant.now())) throw temporarilyLocked();
+            throw new RuntimeException("Tên đăng nhập hoặc mật khẩu không chính xác");
+        }
+        loginThrottle.clear(accountId);
         // 4.Sinh JWT token
         String token = generateToken(taiKhoan);
         // 5. trả về kết quả
@@ -310,6 +298,11 @@ public class AuthenticationService {
         TaiKhoan taiKhoan = TaiKhoan.builder().nguoi(nguoi).vaiTro(vaitTroMacDinh).tenDangNhap(username)
                 .matKhauMaHoa(passwordEncoder.encode(request.getMatKhau())).trangThaiHoatDong(true).build();
         return taiKhoanRepository.save(taiKhoan);
+    }
+
+    private ApiContractException temporarilyLocked() {
+        return new ApiContractException(HttpStatus.FORBIDDEN, "1009",
+                "Tài khoản tạm thời bị khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau 15 phút.");
     }
 
     private String generateToken(TaiKhoan taiKhoan) {
