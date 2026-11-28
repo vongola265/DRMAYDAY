@@ -50,6 +50,9 @@ public class HoSoBenhAn {
     @Column(name = "trang_thai", nullable = false, length = 30)
     String trangThai = "pending";
 
+    @Column(name = "du_lieu_kiem_thu", nullable = false)
+    boolean duLieuKiemThu;
+
     @Column(name = "ly_do_kham", columnDefinition = "TEXT")
     String lyDoKham;
 

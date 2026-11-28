@@ -29,20 +29,21 @@ public class MasterDataStore {
     public synchronized ArrayNode list(String collection) {
         String table = table(collection);
         String order = collection.equals("templates") ? "code_template" : "id";
+        String filter = collection.equals("templates") ? " where not du_lieu_kiem_thu" : "";
         ArrayNode result = mapper.createArrayNode();
-        jdbc.query("select payload from " + table + " order by " + order, (org.springframework.jdbc.core.RowCallbackHandler) rs -> result.add(read(rs)));
+        jdbc.query("select payload from " + table + filter + " order by " + order, (org.springframework.jdbc.core.RowCallbackHandler) rs -> result.add(read(rs)));
         return result;
     }
 
     public synchronized JsonNode find(String collection, String id) {
         if (collection.equals("templates")) {
-            List<JsonNode> direct = jdbc.query("select payload from drmayday_templates where code_template=?",
+            List<JsonNode> direct = jdbc.query("select payload from drmayday_templates where code_template=? and not du_lieu_kiem_thu",
                     (rs, row) -> read(rs), id);
             if (!direct.isEmpty()) return direct.getFirst();
         }
         String table = table(collection);
         String sql = collection.equals("templates")
-                ? "select payload from " + table + " where code_template = ? or payload->>'id' = ?"
+                ? "select payload from " + table + " where (code_template = ? or payload->>'id' = ?) and not du_lieu_kiem_thu"
                 : "select payload from " + table + " where id = ?";
         List<JsonNode> rows = collection.equals("templates")
                 ? jdbc.query(sql, (rs, n) -> read(rs), id, id)

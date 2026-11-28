@@ -53,8 +53,11 @@ public class WorkspaceService {
         return jdbc.query("""
                 SELECT b.ma_benh_nhan AS id,n.ho_ten AS full_name,n.so_dien_thoai AS phone
                 FROM benhnhan b JOIN nguoi n ON n.ma_nguoi=b.ma_benh_nhan
-                WHERE strpos(lower(n.ho_ten), lower(?)) > 0 OR strpos(n.so_dien_thoai, ?) > 0
-                   OR lower('BN-' || b.ma_benh_nhan) = lower(?) OR CAST(b.ma_benh_nhan AS text) = ?
+                WHERE (NOT b.du_lieu_kiem_thu OR EXISTS (
+                    SELECT 1 FROM hosobenhan r WHERE r.ma_benh_nhan=b.ma_benh_nhan AND NOT r.du_lieu_kiem_thu
+                ))
+                AND (strpos(lower(n.ho_ten), lower(?)) > 0 OR strpos(n.so_dien_thoai, ?) > 0
+                   OR lower('BN-' || b.ma_benh_nhan) = lower(?) OR CAST(b.ma_benh_nhan AS text) = ?)
                 ORDER BY n.ho_ten,b.ma_benh_nhan LIMIT ? OFFSET ?
                 """, (row, index) -> Map.<String, Object>of("id", row.getLong("id"),
                 "full_name", row.getString("full_name"), "phone", row.getString("phone")),
@@ -107,12 +110,12 @@ public class WorkspaceService {
                            v.ngay_kham AS visit_date, v.loai_benh_an AS record_type, v.ma_bac_si AS doctor_id,
                            v.tom_tat_buoi_kham AS summary, v.dan_do AS instructions
                     FROM phienkham v JOIN hosobenhan r ON r.ma_ho_so=v.ma_ho_so
-                    WHERE r.ma_benh_nhan=?
+                    WHERE r.ma_benh_nhan=? AND NOT r.du_lieu_kiem_thu
                     UNION ALL
                     SELECT NULL, r.ma_ho_so, 1, CAST(r.thoi_diem_tiep_nhan AS DATE), r.loai_benh_an, r.ma_bac_si,
                            NULL, r.huong_xu_tri
                     FROM hosobenhan r
-                    WHERE r.ma_benh_nhan=? AND r.thoi_diem_tiep_nhan IS NOT NULL AND r.ma_bac_si IS NOT NULL
+                    WHERE r.ma_benh_nhan=? AND NOT r.du_lieu_kiem_thu AND r.thoi_diem_tiep_nhan IS NOT NULL AND r.ma_bac_si IS NOT NULL
                       AND NOT EXISTS (SELECT 1 FROM phienkham v WHERE v.ma_ho_so=r.ma_ho_so)
                 ) history JOIN nguoi doctor ON doctor.ma_nguoi=history.doctor_id
                 ORDER BY visit_date DESC, record_id DESC, visit_number DESC

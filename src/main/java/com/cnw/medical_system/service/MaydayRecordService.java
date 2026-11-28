@@ -6,7 +6,9 @@ import org.springframework.http.HttpStatus;
 import com.cnw.medical_system.repository.BenhNhanRepository;
 import com.cnw.medical_system.repository.NguoiRepository;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Set;
 import org.springframework.data.domain.PageRequest;
@@ -108,6 +110,7 @@ public class MaydayRecordService {
             throw error("1004", "Tham số bộ lọc không hợp lệ");
         }
         Specification<HoSoBenhAn> filters = (root, query, builder) -> builder.and(
+                builder.isFalse(root.get("duLieuKiemThu")),
                 status == null ? builder.conjunction() : builder.equal(root.get("trangThai"), status),
                 patientId == null ? builder.conjunction() : builder.equal(root.get("benhNhan").get("maBenhNhan"), patientId));
         var result = records.findAll(filters, PageRequest.of(page - 1, limit,
@@ -120,14 +123,14 @@ public class MaydayRecordService {
     public List<Map<String, Object>> history(Long patientId, TaiKhoan actor) {
         if (!patients.existsById(patientId)) throw error("9992", "Không tìm thấy bệnh nhân");
         if (!auth.isStaff(actor) && !actor.getNguoi().getMaNguoi().equals(patientId)) throw denied();
-        return records.findByBenhNhan_MaBenhNhanOrderByThoiDiemTaoDesc(patientId)
+        return records.findByBenhNhan_MaBenhNhanAndDuLieuKiemThuFalseOrderByThoiDiemTaoDesc(patientId)
                 .stream().map(this::recordData).toList();
     }
 
     @Transactional
     public Map<String, Object> accept(Long id, TaiKhoan doctor) {
         if (!auth.isDoctor(doctor)) throw denied();
-        var record = records.findForUpdate(id).orElseThrow(this::missing);
+        var record = records.findForUpdate(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
         if (!"pending".equals(record.getTrangThai())) {
             throw error(closed(record) ? "1004" : "1010", "Hồ sơ không thể tiếp nhận");
         }
@@ -145,7 +148,7 @@ public class MaydayRecordService {
         if (instructions instanceof String text && (text.length() > 5000 || text.matches("(?s).*<[^>]+>.*"))) {
             throw error("1004", "instructions không hợp lệ");
         }
-        var record = records.findForUpdate(id).orElseThrow(this::missing);
+        var record = records.findForUpdate(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
         if (closed(record)) throw error("1010", "Hồ sơ đã đóng");
         if (!"in_progress".equals(record.getTrangThai())) throw error("1004", "Hồ sơ chưa được tiếp nhận");
         if (!assigned(record, actor)) throw denied();
@@ -158,7 +161,7 @@ public class MaydayRecordService {
     @Transactional
     public Map<String, Object> cancel(Long id, String status, TaiKhoan actor) {
         if (!"cancelled".equals(status)) throw error("1004", "status chỉ có thể là cancelled");
-        var record = records.findForUpdate(id).orElseThrow(this::missing);
+        var record = records.findForUpdate(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
         if (closed(record)) throw error("1010", "Hồ sơ đã đóng");
         if (!auth.isAdmin(actor)) {
             if (auth.isDoctor(actor)) {
@@ -200,12 +203,20 @@ public class MaydayRecordService {
         if (values.containsKey("examination")) record.setGhiChu(optionalText(values.get("examination"), "Khám lâm sàng"));
         if (values.containsKey("diagnosis")) record.setChanDoanXacDinh(optionalText(values.get("diagnosis"), "Chẩn đoán"));
         if (values.containsKey("instructions")) record.setHuongXuTri(optionalText(values.get("instructions"), "Dặn dò"));
+        if (values.containsKey("follow_up_date")) {
+            String followUp = optionalText(values.get("follow_up_date"), "Ngày hẹn tái khám");
+            try {
+                record.setNgayHenTaiKham(followUp == null ? null : LocalDate.parse(followUp));
+            } catch (DateTimeParseException e) {
+                throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Ngày hẹn tái khám không hợp lệ");
+            }
+        }
         return recordData(record);
     }
 
     HoSoBenhAn assignedOpenRecord(Long id, TaiKhoan actor) {
         if (!auth.isDoctor(actor)) throw denied();
-        var record = records.findForUpdate(id).orElseThrow(this::missing);
+        var record = records.findForUpdate(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
         if (!assigned(record, actor)) throw denied();
         if (!"in_progress".equals(record.getTrangThai())) throw new ApiContractException(HttpStatus.CONFLICT, "1010", "Bệnh án hiện không thể chỉnh sửa");
         return record;
@@ -219,6 +230,7 @@ public class MaydayRecordService {
     }
 
     private void verifyAccess(HoSoBenhAn record, TaiKhoan actor) {
+        if (record.isDuLieuKiemThu()) throw missing();
         if (!auth.isStaff(actor) && !record.getBenhNhan().getMaBenhNhan().equals(actor.getNguoi().getMaNguoi())) {
             throw denied();
         }
@@ -242,6 +254,8 @@ public class MaydayRecordService {
         data.put("status", record.getTrangThai());
         data.put("record_type", record.getLoaiBenhAn());
         data.put("assigned_doctor_id", record.getBacSi() == null ? null : record.getBacSi().getMaNguoi());
+        data.put("assigned_doctor_name", record.getBacSi() == null ? null : record.getBacSi().getHoTen());
+        data.put("follow_up_date", record.getNgayHenTaiKham());
         data.put("created_by", record.getMaNguoiTao());
         data.put("created_at", record.getThoiDiemTao());
         data.put("updated_at", record.getThoiDiemCapNhat());

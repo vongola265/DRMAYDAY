@@ -24,6 +24,8 @@ public interface HoSoBenhAnRepository extends JpaRepository<HoSoBenhAn, Long>, J
 
     List<HoSoBenhAn> findByBenhNhan_MaBenhNhanOrderByThoiDiemTaoDesc(Long maBenhNhan);
 
+    List<HoSoBenhAn> findByBenhNhan_MaBenhNhanAndDuLieuKiemThuFalseOrderByThoiDiemTaoDesc(Long maBenhNhan);
+
     long countByBenhNhan_MaBenhNhan(Long maBenhNhan);
 
     long countByBenhNhan_MaBenhNhanAndTrangThaiIgnoreCase(Long maBenhNhan, String trangThai);

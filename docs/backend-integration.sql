@@ -1,7 +1,8 @@
 -- Apply to an authorized PostgreSQL schema after the base Mayday schema.
 BEGIN;
 
-ALTER TABLE benhnhan ADD COLUMN IF NOT EXISTS nguoi_nha_dia_chi VARCHAR(255);
+ALTER TABLE benhnhan ADD COLUMN IF NOT EXISTS nguoi_nha_dia_chi VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS du_lieu_kiem_thu BOOLEAN NOT NULL DEFAULT FALSE;
 
 ALTER TABLE nguoi DROP CONSTRAINT IF EXISTS ck_nguoi_gioi_tinh;
 ALTER TABLE nguoi ADD CONSTRAINT ck_nguoi_gioi_tinh CHECK (gioi_tinh IN ('Nam', 'Nu', 'Kh'));
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS ketquasangloc (
 );
 
 ALTER TABLE hosobenhan
+    ADD COLUMN IF NOT EXISTS du_lieu_kiem_thu BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS thoi_diem_tao TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     ADD COLUMN IF NOT EXISTS thoi_diem_cap_nhat TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     ADD COLUMN IF NOT EXISTS ma_bac_si BIGINT REFERENCES nguoi(ma_nguoi),
@@ -111,6 +113,7 @@ CREATE TABLE IF NOT EXISTS drmayday_staff_assignments (
     room_id bigint REFERENCES phongkham(ma_phong_kham) ON DELETE SET NULL
 );
 CREATE TABLE IF NOT EXISTS drmayday_templates (code_template varchar(64) PRIMARY KEY, payload jsonb NOT NULL);
+ALTER TABLE drmayday_templates ADD COLUMN IF NOT EXISTS du_lieu_kiem_thu BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- Attachments can be uploaded before a record exists.
 ALTER TABLE tepdinhkem ALTER COLUMN ma_ho_so DROP NOT NULL;
