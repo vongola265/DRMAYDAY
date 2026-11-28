@@ -16,6 +16,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import com.cnw.medical_system.entity.TaiKhoan;
 import com.cnw.medical_system.repository.HoSoBenhAnRepository;
+import com.cnw.medical_system.repository.KetQuaSangLocRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -36,6 +37,7 @@ public class MaydayRecordService {
     private final MasterDataStore catalog;
     private final NguoiRepository people;
     private final WorkspaceNotificationService notifications;
+    private final KetQuaSangLocRepository screenings;
 
     @Transactional
     public Map<String, Object> create(TaiKhoan actor, Map<String, Object> body) {
@@ -67,6 +69,19 @@ public class MaydayRecordService {
             throw error("9992", "Không tìm thấy biểu mẫu đang hoạt động");
         }
 
+        var screening = java.util.Optional.<com.cnw.medical_system.entity.KetQuaSangLoc>empty();
+        if (body.get("classify_id") != null) {
+            if (!(body.get("classify_id") instanceof Integer || body.get("classify_id") instanceof Long)) {
+                throw error("1003", "classify_id phải là số nguyên");
+            }
+            long screeningId = ((Number) body.get("classify_id")).longValue();
+            long owner = patientId;
+            screening = screenings.findById(screeningId)
+                    .filter(value -> value.getBenhNhan() != null
+                            && value.getBenhNhan().getMaBenhNhan().equals(owner));
+            if (screening.isEmpty()) throw error("9992", "Không tìm thấy sàng lọc của bệnh nhân này");
+        }
+
         String complaint = optionalText(body.get("chief_complaint"), "Mô tả triệu chứng");
         boolean doctor = auth.isDoctor(actor);
         boolean acute = "CAP".equals(template.path("record_type").asText());
@@ -76,6 +91,7 @@ public class MaydayRecordService {
                 .maNguoiTao(actor.getNguoi().getMaNguoi())
                 .loaiBenhAn(acute ? "CAP" : "MAN")
                 .maBieuMau(templateId)
+                .ketQuaSangLoc(screening.orElse(null))
                 .lyDoKham(complaint)
                 .thoiDiemTiepNhan(doctor ? LocalDateTime.now() : null)
                 .trangThai(doctor ? "in_progress" : "pending")
@@ -83,6 +99,7 @@ public class MaydayRecordService {
         jdbc.update(acute ? "INSERT INTO benhanmaydaycap (ma_ho_so) VALUES (?)"
                 : "INSERT INTO benhanmaydayman (ma_ho_so) VALUES (?)", record.getMaHoSo());
         if (body.containsKey("answers")) answers.saveAnswers(record.getMaHoSo(), actor, body);
+        if (doctor) notifications.recordEvent(patientId, record.getMaHoSo(), "Bệnh án đã được tiếp nhận");
         return recordData(record);
     }
 
