@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS ketquasangloc (
 );
 
 ALTER TABLE hosobenhan
+    ADD COLUMN IF NOT EXISTS thoi_diem_tao TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS thoi_diem_cap_nhat TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     ADD COLUMN IF NOT EXISTS ma_bac_si BIGINT REFERENCES nguoi(ma_nguoi),
     ADD COLUMN IF NOT EXISTS ma_phong_kham BIGINT,
     ADD COLUMN IF NOT EXISTS ma_bieu_mau VARCHAR(50),
@@ -108,7 +110,7 @@ CREATE TABLE IF NOT EXISTS drmayday_staff_assignments (
 );
 CREATE TABLE IF NOT EXISTS drmayday_templates (code_template varchar(64) PRIMARY KEY, payload jsonb NOT NULL);
 
--- Local Mayday API test extensions: attachments may be uploaded before a record exists.
+-- Attachments can be uploaded before a record exists.
 ALTER TABLE tepdinhkem ALTER COLUMN ma_ho_so DROP NOT NULL;
 ALTER TABLE tepdinhkem ADD COLUMN IF NOT EXISTS ma_cau_hoi BIGINT;
 ALTER TABLE dottonthuongda ADD COLUMN IF NOT EXISTS context_tags TEXT;
