@@ -61,45 +61,38 @@ public class MaydayAttachmentService {
         String filename = Path.of(file.getOriginalFilename() == null ? "image" : file.getOriginalFilename())
                 .getFileName().toString();
         String contentType = file.getContentType();
-        String extension = extension(filename);
-        String relativeFile = UUID.randomUUID() + "." + extension;
-        Path stored = Path.of(storageDirectory).toAbsolutePath().normalize().resolve(relativeFile);
+        byte[] contents;
         try {
-            Files.createDirectories(stored.getParent());
-            file.transferTo(stored);
+            contents = file.getBytes();
         } catch (IOException exception) {
-            throw new MaydayApiException("1010", "Không thể lưu tệp hình ảnh");
+            throw new MaydayApiException("1010", "Không thể đọc nội dung tệp hình ảnh");
         }
-
-        try {
-            KeyHolder keys = new GeneratedKeyHolder();
-            String sql = "INSERT INTO tepdinhkem (ma_ho_so, ma_tai_khoan, ma_cau_hoi, ten_tep_goc, " +
-                    "duong_dan_luu_tru, duong_dan_url, dinh_dang_tep, loai_phuong_tien, dung_luong_byte, " +
-                    "phan_loai_muc_dich, mo_ta_tep) VALUES (?, ?, ?, ?, ?, ?, ?, 'image', ?, ?, ?)";
-            jdbc.update(connection -> {
-                var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
-                if (medicalRecordId == null) statement.setNull(1, java.sql.Types.BIGINT); else statement.setLong(1, medicalRecordId);
-                statement.setLong(2, actor.getMaTaiKhoan());
-                if (parsedQuestionId == null) statement.setNull(3, java.sql.Types.BIGINT); else statement.setLong(3, parsedQuestionId);
-                statement.setString(4, filename);
-                statement.setString(5, stored.toString());
-                statement.setString(6, "pending");
-                statement.setString(7, contentType);
-                statement.setLong(8, file.getSize());
-                statement.setString(9, emptyToNull(category));
-                statement.setString(10, emptyToNull(description));
-                return statement;
-            }, keys);
-            Number key = keys.getKeys() == null ? null : (Number) keys.getKeys().get("ma_tep_dinh_kem");
-            if (key == null) throw new MaydayApiException("1010", "Không tạo được metadata tệp");
-            long id = key.longValue();
-            String fileUrl = viewPath(String.valueOf(id));
-            jdbc.update("UPDATE tepdinhkem SET duong_dan_url = ? WHERE ma_tep_dinh_kem = ?", fileUrl, id);
-            return find(id, actor);
-        } catch (RuntimeException exception) {
-            try { Files.deleteIfExists(stored); } catch (IOException ignored) { }
-            throw exception;
-        }
+        String storageReference = "postgres:" + UUID.randomUUID();
+        KeyHolder keys = new GeneratedKeyHolder();
+        String sql = "INSERT INTO tepdinhkem (ma_ho_so, ma_tai_khoan, ma_cau_hoi, ten_tep_goc, " +
+                "duong_dan_luu_tru, duong_dan_url, dinh_dang_tep, loai_phuong_tien, dung_luong_byte, " +
+                "phan_loai_muc_dich, mo_ta_tep, noi_dung_tep) VALUES (?, ?, ?, ?, ?, ?, ?, 'image', ?, ?, ?, ?)";
+        jdbc.update(connection -> {
+            var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+            if (medicalRecordId == null) statement.setNull(1, java.sql.Types.BIGINT); else statement.setLong(1, medicalRecordId);
+            statement.setLong(2, actor.getMaTaiKhoan());
+            if (parsedQuestionId == null) statement.setNull(3, java.sql.Types.BIGINT); else statement.setLong(3, parsedQuestionId);
+            statement.setString(4, filename);
+            statement.setString(5, storageReference);
+            statement.setString(6, "pending");
+            statement.setString(7, contentType);
+            statement.setLong(8, file.getSize());
+            statement.setString(9, emptyToNull(category));
+            statement.setString(10, emptyToNull(description));
+            statement.setBytes(11, contents);
+            return statement;
+        }, keys);
+        Number key = keys.getKeys() == null ? null : (Number) keys.getKeys().get("ma_tep_dinh_kem");
+        if (key == null) throw new MaydayApiException("1010", "Không tạo được metadata tệp");
+        long id = key.longValue();
+        String fileUrl = viewPath(String.valueOf(id));
+        jdbc.update("UPDATE tepdinhkem SET duong_dan_url = ? WHERE ma_tep_dinh_kem = ?", fileUrl, id);
+        return find(id, actor);
     }
 
     public List<MaydayAttachmentResponse> listForUser(Long personId, TaiKhoan actor) {
@@ -110,7 +103,8 @@ public class MaydayAttachmentService {
             throw new MaydayApiException("1009", "Không có quyền xem tệp của người dùng khác");
         }
         return jdbc.query("""
-                SELECT t.*, p.ma_nguoi AS user_id
+                SELECT ma_tep_dinh_kem, ma_ho_so, ma_cau_hoi, ten_tep_goc, dinh_dang_tep, loai_phuong_tien,
+                       phan_loai_muc_dich, mo_ta_tep, duong_dan_url, t.thoi_diem_tao, p.ma_nguoi AS user_id
                 FROM tepdinhkem t JOIN taikhoan a ON a.ma_tai_khoan = t.ma_tai_khoan
                 JOIN nguoi p ON p.ma_nguoi = a.ma_nguoi
                 WHERE p.ma_nguoi = ? ORDER BY t.thoi_diem_tao DESC, t.ma_tep_dinh_kem DESC
@@ -123,6 +117,9 @@ public class MaydayAttachmentService {
 
     public AttachmentFile file(Long id, TaiKhoan actor) {
         MaydayAttachmentResponse attachment = find(id, actor);
+        byte[] storedBytes = jdbc.queryForObject(
+                "SELECT noi_dung_tep FROM tepdinhkem WHERE ma_tep_dinh_kem = ?", byte[].class, id);
+        if (storedBytes != null) return new AttachmentFile(storedBytes, attachment.fileType());
         String storedPath = jdbc.queryForObject("SELECT duong_dan_luu_tru FROM tepdinhkem WHERE ma_tep_dinh_kem = ?", String.class, id);
         try {
             Path path = Path.of(storedPath).toAbsolutePath().normalize();
@@ -147,12 +144,18 @@ public class MaydayAttachmentService {
         if (references != null && references > 0) throw new MaydayApiException("1009", "Tệp đang được sử dụng");
         String path = jdbc.queryForObject("SELECT duong_dan_luu_tru FROM tepdinhkem WHERE ma_tep_dinh_kem = ?", String.class, id);
         jdbc.update("DELETE FROM tepdinhkem WHERE ma_tep_dinh_kem = ?", id);
-        try { Files.deleteIfExists(Path.of(path)); } catch (IOException ignored) { }
+        if (path != null && !path.startsWith("postgres:")) {
+            Path legacyFile = Path.of(path).toAbsolutePath().normalize();
+            if (legacyFile.startsWith(Path.of(storageDirectory).toAbsolutePath().normalize())) {
+                try { Files.deleteIfExists(legacyFile); } catch (IOException ignored) { }
+            }
+        }
     }
 
     public MaydayAttachmentResponse find(Long id, TaiKhoan actor) {
         List<MaydayAttachmentResponse> rows = jdbc.query("""
-                SELECT t.*, p.ma_nguoi AS user_id
+                SELECT ma_tep_dinh_kem, ma_ho_so, ma_cau_hoi, ten_tep_goc, dinh_dang_tep, loai_phuong_tien,
+                       phan_loai_muc_dich, mo_ta_tep, duong_dan_url, t.thoi_diem_tao, p.ma_nguoi AS user_id
                 FROM tepdinhkem t LEFT JOIN taikhoan a ON a.ma_tai_khoan = t.ma_tai_khoan
                 LEFT JOIN nguoi p ON p.ma_nguoi = a.ma_nguoi
                 WHERE t.ma_tep_dinh_kem = ?

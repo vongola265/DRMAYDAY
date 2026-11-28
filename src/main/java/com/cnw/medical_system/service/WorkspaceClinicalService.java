@@ -18,19 +18,20 @@ import org.springframework.transaction.annotation.Transactional;
 public class WorkspaceClinicalService {
     private final JdbcTemplate jdbc;
     private final MaydayRecordService records;
+    private final WorkspaceNotificationService notifications;
 
     @Transactional(readOnly = true)
     public Map<String, Object> read(long id, TaiKhoan actor) {
         records.get(id, actor);
         var visits = jdbc.queryForList("""
-                SELECT v.ma_phien_kham AS id, v.lan_kham_thu AS number, v.ngay_kham AS visit_date,
+                SELECT v.ma_phien_kham AS id, v.ma_bac_si AS doctor_id, v.lan_kham_thu AS number, v.ngay_kham AS visit_date,
                        n.ho_ten AS doctor_name, v.tom_tat_buoi_kham AS summary, v.dan_do AS instructions
                 FROM phienkham v JOIN nguoi n ON n.ma_nguoi=v.ma_bac_si WHERE v.ma_ho_so=?
                 ORDER BY v.lan_kham_thu DESC
                 """, id);
         if (visits.isEmpty()) {
             visits = jdbc.queryForList("""
-                    SELECT r.ma_ho_so AS id, 1 AS number, CAST(r.thoi_diem_tiep_nhan AS DATE) AS visit_date,
+                    SELECT r.ma_ho_so AS id, r.ma_bac_si AS doctor_id, 1 AS number, CAST(r.thoi_diem_tiep_nhan AS DATE) AS visit_date,
                            n.ho_ten AS doctor_name, r.ghi_chu AS summary, r.huong_xu_tri AS instructions
                     FROM hosobenhan r JOIN nguoi n ON n.ma_nguoi=r.ma_bac_si
                     WHERE r.ma_ho_so=? AND r.thoi_diem_tiep_nhan IS NOT NULL
@@ -69,6 +70,27 @@ public class WorkspaceClinicalService {
                 WHERE v.ma_ho_so=? ORDER BY k.thoi_diem_thuc_hien DESC NULLS LAST, id DESC
                 """, id);
         return Map.of("visits", visits, "prescriptions", prescriptions.values(), "labs", labs);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> labRequests(long id, TaiKhoan actor) {
+        records.get(id, actor);
+        return jdbc.queryForList("""
+                SELECT id, test_name, notes, result_id, created_at
+                FROM drmayday_lab_requests WHERE record_id = ? ORDER BY id DESC
+                """, id);
+    }
+
+    @Transactional
+    public Map<String, Long> requestLab(long id, TaiKhoan actor, Map<String, Object> body) {
+        var record = records.assignedOpenRecord(id, actor);
+        long requestId = jdbc.queryForObject("""
+                INSERT INTO drmayday_lab_requests (record_id, requested_by, test_name, notes)
+                VALUES (?, ?, ?, ?) RETURNING id
+                """, Long.class, id, actor.getNguoi().getMaNguoi(),
+                text(body, "test_name", 150, true), text(body, "notes", 1000, false));
+        notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id, "Có chỉ định xét nghiệm mới");
+        return Map.of("id", requestId);
     }
 
     @Transactional
@@ -113,6 +135,18 @@ public class WorkspaceClinicalService {
         jdbc.update("CAP".equals(record.getLoaiBenhAn())
                 ? "INSERT INTO ketquacanlamsangcap (ma_ket_qua_can_lam_sang) VALUES (?)"
                 : "INSERT INTO ketquacanlamsangman (ma_ket_qua_can_lam_sang) VALUES (?)", labId);
+        Object linkedRequest = body.get("request_id");
+        if (linkedRequest != null) {
+            if (!(linkedRequest instanceof Number request) || request.longValue() <= 0) {
+                throw invalid("Mã chỉ định không hợp lệ");
+            }
+            int updated = jdbc.update("""
+                    UPDATE drmayday_lab_requests SET result_id = ?
+                    WHERE id = ? AND record_id = ? AND result_id IS NULL
+                    """, labId, request.longValue(), id);
+            if (updated != 1) throw invalid("Chỉ định không thuộc bệnh án hoặc đã có kết quả");
+        }
+        notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id, "Có kết quả xét nghiệm mới");
         return Map.of("id", labId);
     }
 

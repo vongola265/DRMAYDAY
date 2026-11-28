@@ -146,7 +146,9 @@ public class MaydayAnswerService {
         if (template != null) {
             for (var section : template.path("sections")) {
                 for (var question : section.path("questions")) {
-                    if (!Long.toString(questionId).equals(question.path("question_id").asText())) continue;
+                    String suppliedId = Long.toString(questionId);
+                    if (!suppliedId.equals(question.path("question_id").asText())
+                            && !suppliedId.equals(question.path("answer_question_id").asText())) continue;
                     if (optionId == null) return;
                     for (var option : question.path("options")) {
                         if (Long.toString(optionId).equals(option.path("id").asText())) return;

@@ -224,6 +224,7 @@ public class MasterDataStore {
         question.put("updated_at",Instant.now().toString());sortTemplate(template);saveTemplate(template);return question.deepCopy();
     }
     private void normalizeQuestion(ObjectNode value,ObjectNode section,String now) {
+        value.put("answer_question_id", nextNestedId());
         value.put("section_id",section.path("section_id").asLong());
         if(!value.hasNonNull("order"))value.put("order","1");
         if(!value.hasNonNull("is_required"))value.put("is_required","0");

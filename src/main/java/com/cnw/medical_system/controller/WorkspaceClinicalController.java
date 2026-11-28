@@ -4,6 +4,7 @@ import com.cnw.medical_system.dto.response.ApiResponse;
 import com.cnw.medical_system.service.MaydayAuthService;
 import com.cnw.medical_system.service.MaydayRecordService;
 import com.cnw.medical_system.service.WorkspaceClinicalService;
+import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -31,6 +32,18 @@ public class WorkspaceClinicalController {
     public ApiResponse<Map<String, Long>> prescribe(@PathVariable long id, @RequestHeader("Authorization") String token,
             @RequestBody Map<String, Object> body) {
         return ApiResponse.success(clinical.prescribe(id, auth.requireAccount(token), body));
+    }
+
+    @GetMapping("/lab-requests")
+    public ApiResponse<List<Map<String, Object>>> labRequests(@PathVariable long id,
+            @RequestHeader("Authorization") String token) {
+        return ApiResponse.success(clinical.labRequests(id, auth.requireAccount(token)));
+    }
+
+    @PostMapping("/lab-requests")
+    public ApiResponse<Map<String, Long>> requestLab(@PathVariable long id,
+            @RequestHeader("Authorization") String token, @RequestBody Map<String, Object> body) {
+        return ApiResponse.success(clinical.requestLab(id, auth.requireAccount(token), body));
     }
 
     @PostMapping("/labs")

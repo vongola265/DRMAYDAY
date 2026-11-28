@@ -35,6 +35,7 @@ public class MaydayRecordService {
     private final MaydayAnswerService answers;
     private final MasterDataStore catalog;
     private final NguoiRepository people;
+    private final WorkspaceNotificationService notifications;
 
     @Transactional
     public Map<String, Object> create(TaiKhoan actor, Map<String, Object> body) {
@@ -137,6 +138,7 @@ public class MaydayRecordService {
         record.setBacSi(doctor.getNguoi());
         record.setTrangThai("in_progress");
         record.setThoiDiemTiepNhan(LocalDateTime.now());
+        notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id, "Bệnh án đã được tiếp nhận");
         return recordData(record);
     }
 
@@ -155,6 +157,8 @@ public class MaydayRecordService {
         record.setTrangThai(status);
         record.setHuongXuTri((String) instructions);
         record.setThoiDiemHoanThanh("completed".equals(status) ? LocalDateTime.now() : null);
+        notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id,
+                "completed".equals(status) ? "Bệnh án đã hoàn tất" : "Bệnh án đã được hủy");
         return recordData(record);
     }
 

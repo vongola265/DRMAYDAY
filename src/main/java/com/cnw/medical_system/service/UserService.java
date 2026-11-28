@@ -344,6 +344,10 @@ public class UserService {
             nguoi.setNgaySinh(LocalDate.of(request.getNamSinh(), 1, 1));
         nguoiRepository.save(nguoi);
 
+        if (taiKhoan.getVaiTro() == null || !isPatientRole(taiKhoan.getVaiTro().getTenVaiTro())) {
+            return userMapper.toProfileResponse(taiKhoan, null);
+        }
+
         // 2. MapStruct tự động cập nhật mọi trường khác null cho 'benhnhan'
         BenhNhan benhNhan = benhNhanRepository.findById(nguoi.getMaNguoi())
                 .orElseGet(() -> BenhNhan.builder().nguoi(nguoi).build());
