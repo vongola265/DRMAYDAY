@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,6 +17,7 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class MaydayUas7Service {
+    private static final ZoneId CLINIC_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private final JdbcTemplate jdbc;
     private final MaydayAuthService auth;
     private final MaydayRecordService records;
@@ -36,7 +38,7 @@ public class MaydayUas7Service {
         Object rawDate=body.get("score_date"); if(rawDate==null)throw new MaydayApiException("1002","Thiếu score_date");
         if(!(rawDate instanceof String dateText))throw new MaydayApiException("1003","score_date sai kiểu dữ liệu");
         LocalDate date; try{date=LocalDate.parse(dateText);}catch(DateTimeParseException e){throw new MaydayApiException("1004","score_date không hợp lệ");}
-        if(date.isAfter(LocalDate.now()))throw new MaydayApiException("1004","score_date không được ở tương lai");
+        if(date.isAfter(LocalDate.now(CLINIC_ZONE)))throw new MaydayApiException("1004","score_date không được ở tương lai");
         Integer iss=score(body,"iss7"),hss=score(body,"hss7");
         Object noteRaw=body.get("note"); if(noteRaw!=null&&!(noteRaw instanceof String))throw new MaydayApiException("1003","note sai kiểu dữ liệu");
         String note=(String)noteRaw; if(note!=null&&(note.length()>500||note.matches("(?s).*<[^>]+>.*")))throw new MaydayApiException("1004","note không hợp lệ");
@@ -64,7 +66,7 @@ public class MaydayUas7Service {
 
     public Map<String,Object> week(Long patientId,TaiKhoan actor,String startDate) {
         assertPatientAccess(patientId,actor);
-        LocalDate end=startDate==null?LocalDate.now():parseDate(startDate); if(end.isAfter(LocalDate.now()))throw new MaydayApiException("1004","start_date không được ở tương lai");
+        LocalDate end=startDate==null?LocalDate.now(CLINIC_ZONE):parseDate(startDate); if(end.isAfter(LocalDate.now(CLINIC_ZONE)))throw new MaydayApiException("1004","start_date không được ở tương lai");
         LocalDate start=end.minusDays(6);
         Map<String,Object> agg=jdbc.queryForObject("SELECT COALESCE(sum(diem_uas_ngay),0) score,count(*) FILTER (WHERE trang_thai_ngay='HOP_LE') days FROM nhatkyuashangngay WHERE ma_benh_nhan=? AND NOT EXISTS (SELECT 1 FROM hosobenhan r WHERE r.ma_ho_so=ma_ho_so_man AND r.du_lieu_kiem_thu) AND ngay_cham_diem BETWEEN ? AND ?",(rs,n)->Map.of("score",rs.getInt("score"),"days",rs.getInt("days")),patientId,start,end);
         int score=(Integer)agg.get("score"),days=(Integer)agg.get("days"); String label=score==0?"Không có":score<=15?"Nhẹ":score<=27?"Trung bình":"Nặng";
