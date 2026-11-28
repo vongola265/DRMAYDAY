@@ -34,6 +34,8 @@ import com.cnw.medical_system.dto.request.RegisterRequest;
 import com.cnw.medical_system.dto.request.ResetPasswordRequest;
 import com.cnw.medical_system.entity.VaiTro;
 import com.cnw.medical_system.entity.Nguoi;
+import com.cnw.medical_system.entity.BenhNhan;
+import com.cnw.medical_system.repository.BenhNhanRepository;
 import com.cnw.medical_system.dto.response.UserAdminResponse;
 import com.cnw.medical_system.dto.response.UserResponse;
 import com.cnw.medical_system.mapper.UserMapper;
@@ -50,6 +52,7 @@ import com.cnw.medical_system.service.OtpService;
 public class AuthenticationService {
     TaiKhoanRepository taiKhoanRepository;
     NguoiRepository nguoiRepository;
+    BenhNhanRepository benhNhanRepository;
     VaiTroRepository vaiTroRepository;
     TokenBlacklistService tokenBlacklistService;
     OtpService otpService;
@@ -298,6 +301,7 @@ public class AuthenticationService {
                 .gioiTinh(normalizedGender)
                 .build();
         nguoi = nguoiRepository.save(nguoi);
+        benhNhanRepository.save(BenhNhan.builder().nguoi(nguoi).build());
 
         // 5.Tạo và lưu tài khoản vào bảng 'taikhoan' với mật khẩu đã mã hóa BCrypt
         TaiKhoan taiKhoan = TaiKhoan.builder().nguoi(nguoi).vaiTro(vaitTroMacDinh).tenDangNhap(username)

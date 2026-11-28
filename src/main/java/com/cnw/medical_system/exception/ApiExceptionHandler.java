@@ -16,12 +16,18 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.cnw.medical_system.dto.response.ApiResponse;
+import com.cnw.medical_system.service.MaydayApiException;
 import jakarta.servlet.http.HttpServletRequest;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
     private static final Set<String> MISSING_CODES = Set.of("NotBlank", "NotNull", "NotEmpty");
+
+    @ExceptionHandler(MaydayApiException.class)
+    public ResponseEntity<ApiResponse<Void>> mayday(MaydayApiException e) {
+        return ResponseEntity.ok(new ApiResponse<>(e.getCode(), e.getMessage(), null));
+    }
 
     @ExceptionHandler(ApiContractException.class)
     public ResponseEntity<ApiResponse<Void>> contract(ApiContractException e) {
