@@ -128,15 +128,15 @@ function prepareWeek7Fixtures({ expectedDatabaseName: db, uniquePrefix }) {
         questions: { choice, text, json, foreignOption }, absentQuestionId };
 }
 
-function prepareRecord({ expectedDatabaseName: db, patientId, assignedDoctorId, templateId, status }) {
+function prepareRecord({ expectedDatabaseName: db, patientId, assignedDoctorId, createdBy, templateId, status }) {
     const medicalRecordId = Number(query(db, `
         WITH record AS (
-            INSERT INTO hosobenhan (ma_benh_nhan,ma_bac_si,loai_benh_an,ma_bieu_mau,trang_thai)
-            VALUES (:'patientId',NULLIF(:'assignedDoctorId','')::bigint,'MAN',:'templateId',:'status')
+            INSERT INTO hosobenhan (ma_benh_nhan,ma_bac_si,ma_nguoi_tao,loai_benh_an,ma_bieu_mau,trang_thai)
+            VALUES (:'patientId',NULLIF(:'assignedDoctorId','')::bigint,:'createdBy','MAN',:'templateId',:'status')
             RETURNING ma_ho_so
         )
         INSERT INTO benhanmaydayman (ma_ho_so) SELECT ma_ho_so FROM record RETURNING ma_ho_so;
-    `, { patientId, assignedDoctorId, templateId, status }));
+    `, { patientId, assignedDoctorId, createdBy: createdBy ?? patientId, templateId, status }));
     const fixtureId = trackFixture(() => recordCleanup(db, medicalRecordId));
     return { fixtureId, medicalRecordId, record: { medical_record_id: medicalRecordId, status } };
 }

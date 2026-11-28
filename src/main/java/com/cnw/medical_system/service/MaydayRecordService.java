@@ -107,16 +107,15 @@ public class MaydayRecordService {
         var result = records.findAll(filters, PageRequest.of(page - 1, limit,
                 Sort.by(Sort.Direction.DESC, "thoiDiemTao", "maHoSo")));
         return Map.of("items", result.getContent().stream().map(this::recordData).toList(),
-                "total_records", result.getTotalElements(), "page", page, "limit", limit);
+                "total", result.getTotalElements(), "total_records", result.getTotalElements(), "page", page, "limit", limit);
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> history(Long patientId, TaiKhoan actor) {
-        if (!auth.isStaff(actor) && !actor.getNguoi().getMaNguoi().equals(patientId)) throw denied();
+    public List<Map<String, Object>> history(Long patientId, TaiKhoan actor) {
         if (!patients.existsById(patientId)) throw error("9992", "Không tìm thấy bệnh nhân");
-        List<Map<String, Object>> result = records.findByBenhNhan_MaBenhNhanOrderByThoiDiemTaoDesc(patientId)
+        if (!auth.isStaff(actor) && !actor.getNguoi().getMaNguoi().equals(patientId)) throw denied();
+        return records.findByBenhNhan_MaBenhNhanOrderByThoiDiemTaoDesc(patientId)
                 .stream().map(this::recordData).toList();
-        return Map.of("items", result, "total_records", result.size());
     }
 
     @Transactional
@@ -146,7 +145,7 @@ public class MaydayRecordService {
         if (!assigned(record, actor)) throw denied();
         record.setTrangThai(status);
         record.setHuongXuTri((String) instructions);
-        record.setThoiDiemHoanThanh(LocalDateTime.now());
+        record.setThoiDiemHoanThanh("completed".equals(status) ? LocalDateTime.now() : null);
         return recordData(record);
     }
 
@@ -165,7 +164,7 @@ public class MaydayRecordService {
             }
         }
         record.setTrangThai("cancelled");
-        record.setThoiDiemHoanThanh(LocalDateTime.now());
+        record.setThoiDiemHoanThanh(null);
         return recordData(record);
     }
 
@@ -203,6 +202,7 @@ public class MaydayRecordService {
 
     private Map<String, Object> recordData(HoSoBenhAn record) {
         Map<String, Object> data = new LinkedHashMap<>();
+        data.put("id", record.getMaHoSo());
         data.put("medical_record_id", record.getMaHoSo());
         data.put("patient_id", record.getBenhNhan().getMaBenhNhan());
         data.put("patient_name", record.getBenhNhan().getNguoi().getHoTen());

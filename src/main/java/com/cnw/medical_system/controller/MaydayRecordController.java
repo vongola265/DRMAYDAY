@@ -79,8 +79,8 @@ public class MaydayRecordController {
         return apiResponseFactory.success(records.summary(parseId(id), auth.requireAccount(authorization)));
     }
 
-    @GetMapping("/patients/{id}/history")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> history(
+    @GetMapping({"/patients/{id}", "/patients/{id}/history"})
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> history(
             @PathVariable String id, @RequestHeader("Authorization") String authorization) {
         return apiResponseFactory.success(records.history(parseId(id), auth.requireAccount(authorization)));
     }
@@ -120,7 +120,7 @@ public class MaydayRecordController {
             @PathVariable String id,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         records.delete(parseId(id), auth.requireAccount(authorization));
-        return apiResponseFactory.success(Map.of("deleted", true));
+        return apiResponseFactory.success(Map.of());
     }
 
     @PutMapping("/{id}/answers")
