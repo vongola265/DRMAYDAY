@@ -63,16 +63,18 @@ public class MaydayRecordService {
         }
 
         boolean doctor = auth.isDoctor(actor);
+        boolean acute = "CAP".equals(template.path("record_type").asText());
         HoSoBenhAn record = records.saveAndFlush(HoSoBenhAn.builder()
                 .benhNhan(patient)
                 .bacSi(doctor ? actor.getNguoi() : null)
                 .maNguoiTao(actor.getNguoi().getMaNguoi())
-                .loaiBenhAn("MAN")
+                .loaiBenhAn(acute ? "CAP" : "MAN")
                 .maBieuMau(templateId)
                 .thoiDiemTiepNhan(doctor ? LocalDateTime.now() : null)
                 .trangThai(doctor ? "in_progress" : "pending")
                 .build());
-        jdbc.update("INSERT INTO benhanmaydayman (ma_ho_so) VALUES (?)", record.getMaHoSo());
+        jdbc.update(acute ? "INSERT INTO benhanmaydaycap (ma_ho_so) VALUES (?)"
+                : "INSERT INTO benhanmaydayman (ma_ho_so) VALUES (?)", record.getMaHoSo());
         if (body.containsKey("answers")) answers.saveAnswers(record.getMaHoSo(), actor, body);
         return recordData(record);
     }
@@ -182,7 +184,8 @@ public class MaydayRecordService {
         jdbc.update("DELETE FROM vitritonthuong WHERE ma_dot_ton_thuong_da IN (SELECT ma_dot_ton_thuong_da FROM dottonthuongda WHERE ma_ho_so_man = ?)", id);
         jdbc.update("DELETE FROM dottonthuongda WHERE ma_ho_so_man = ?", id);
         jdbc.update("DELETE FROM tepdinhkem WHERE ma_ho_so = ?", id);
-        jdbc.update("DELETE FROM benhanmaydayman WHERE ma_ho_so = ?", id);
+        jdbc.update("CAP".equals(record.getLoaiBenhAn()) ? "DELETE FROM benhanmaydaycap WHERE ma_ho_so = ?"
+                : "DELETE FROM benhanmaydayman WHERE ma_ho_so = ?", id);
         records.delete(record);
     }
 

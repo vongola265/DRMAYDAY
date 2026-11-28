@@ -26,6 +26,7 @@ public class SecurityConfig {
         JwtAuthenticationFilter jwtAuthenticationFilter;
         // danh sách các đường dẫn công khai (ai cũng vào được, không cần token)
         static String[] PUBLIC_ENDPOINTS = {
+                        "/health",
                         "/auth/login",
                         "/auth/signup",
                         "/v3/api-docs/**",

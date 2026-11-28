@@ -233,3 +233,8 @@ CREATE TABLE IF NOT EXISTS drmayday_templates (
 );
 INSERT INTO drmayday_templates SELECT '1', '{"id":"1","code_template":"1","name":"Clinical test template","is_active":"1"}'
 WHERE NOT EXISTS (SELECT 1 FROM drmayday_templates WHERE code_template='1');
+
+
+CREATE TABLE IF NOT EXISTS benhanmaydaycap (
+    ma_ho_so BIGINT PRIMARY KEY REFERENCES hosobenhan(ma_ho_so)
+);

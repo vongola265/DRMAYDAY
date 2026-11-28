@@ -11,5 +11,7 @@ RUN ./mvnw -B -DskipTests package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /app/target/medical-system-0.0.1-SNAPSHOT.jar app.jar
+COPY deployment/render-entrypoint.sh /app/render-entrypoint.sh
+ENV SERVER_PORT=10000
 EXPOSE 10000
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+ENTRYPOINT ["/bin/sh", "/app/render-entrypoint.sh"]
