@@ -2,6 +2,14 @@ package com.cnw.medical_system.service;
 
 import com.cnw.medical_system.entity.HoSoBenhAn;
 import com.cnw.medical_system.repository.BenhNhanRepository;
+import com.cnw.medical_system.repository.NguoiRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import com.cnw.medical_system.entity.TaiKhoan;
 import com.cnw.medical_system.repository.HoSoBenhAnRepository;
 import lombok.RequiredArgsConstructor;
@@ -15,37 +23,57 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class MaydayRecordService {
+    private static final Set<String> STATES = Set.of("draft", "pending", "in_progress", "completed", "cancelled");
     private final HoSoBenhAnRepository records;
     private final BenhNhanRepository patients;
     private final JdbcTemplate jdbc;
     private final MaydayAuthService auth;
+    private final MaydayAnswerService answers;
+    private final MasterDataStore catalog;
+    private final NguoiRepository people;
 
     @Transactional
     public Map<String, Object> create(TaiKhoan actor, Map<String, Object> body) {
-        Object templateId = body.get("template_id");
-        if (templateId == null) throw new MaydayApiException("1002", "Thiếu template_id");
-        if (!isInteger(templateId)) throw new MaydayApiException("1003", "template_id sai kiểu dữ liệu");
-        if (asLong(templateId) <= 0) throw new MaydayApiException("1004", "template_id không hợp lệ");
+        Object suppliedTemplate = body.get("template_id");
+        if (suppliedTemplate == null) throw error("1002", "Thiếu template_id");
+        if (!(suppliedTemplate instanceof String templateId)) throw error("1003", "template_id sai kiểu dữ liệu");
+        if (!templateId.matches("[a-zA-Z0-9_-]{1,50}")) throw error("1004", "template_id không hợp lệ");
+        if (auth.isAdmin(actor)) throw denied();
 
+        boolean staff = auth.isStaff(actor);
         long patientId = actor.getNguoi().getMaNguoi();
-        if (body.containsKey("patient_id")) {
-            Object requestedPatient = body.get("patient_id");
-            if (!auth.isStaff(actor)) throw new MaydayApiException("9998", "Không có quyền tạo hồ sơ cho bệnh nhân khác");
-            if (!isInteger(requestedPatient)) throw new MaydayApiException("1003", "patient_id sai kiểu dữ liệu");
-            patientId = asLong(requestedPatient);
-            if (patientId <= 0) throw new MaydayApiException("1004", "patient_id không hợp lệ");
+        Object requestedPatient = body.get("patient_id");
+        if (requestedPatient != null && !(requestedPatient instanceof Byte || requestedPatient instanceof Short
+                || requestedPatient instanceof Integer || requestedPatient instanceof Long)) {
+            throw error("1003", "patient_id sai kiểu dữ liệu");
+        }
+        if (staff) {
+            if (requestedPatient == null) throw error("1002", "Thiếu patient_id");
+            patientId = ((Number) requestedPatient).longValue();
+            if (patientId <= 0) throw error("1004", "patient_id không hợp lệ");
+        }
+        var patient = patients.findById(patientId).orElse(null);
+        if (patient == null) {
+            throw people.existsById(patientId) ? error("1004", "Tài khoản không phải là bệnh nhân")
+                    : error("9992", "Không tìm thấy bệnh nhân");
+        }
+        JsonNode template = catalog.find("templates", templateId);
+        if (template == null || Set.of("0", "false").contains(template.path("is_active").asText())) {
+            throw error("9992", "Không tìm thấy biểu mẫu đang hoạt động");
         }
 
-        var patient = patients.findById(patientId)
-                .orElseThrow(() -> new MaydayApiException("9992", "Không tìm thấy bệnh nhân"));
+        boolean doctor = auth.isDoctor(actor);
         HoSoBenhAn record = records.saveAndFlush(HoSoBenhAn.builder()
                 .benhNhan(patient)
+                .bacSi(doctor ? actor.getNguoi() : null)
+                .maNguoiTao(actor.getNguoi().getMaNguoi())
                 .loaiBenhAn("MAN")
-                .maBieuMau(String.valueOf(templateId))
-                .trangThai("draft")
+                .maBieuMau(templateId)
+                .thoiDiemTiepNhan(doctor ? LocalDateTime.now() : null)
+                .trangThai(doctor ? "in_progress" : "pending")
                 .build());
-        // The database uses a deferred subtype constraint for chronic records.
         jdbc.update("INSERT INTO benhanmaydayman (ma_ho_so) VALUES (?)", record.getMaHoSo());
+        if (body.containsKey("answers")) answers.saveAnswers(record.getMaHoSo(), actor, body);
         return recordData(record);
     }
 
@@ -57,25 +85,95 @@ public class MaydayRecordService {
         return recordData(record);
     }
 
-    @Transactional
-    public Map<String, Object> updateStatus(Long id, String status, TaiKhoan actor) {
-        HoSoBenhAn record = records.findById(id)
-                .orElseThrow(() -> new MaydayApiException("9992", "Không tìm thấy hồ sơ bệnh án"));
+    @Transactional(readOnly = true)
+    public Map<String, Object> summary(Long id, TaiKhoan actor) {
+        var record = records.findById(id).orElseThrow(this::missing);
         verifyAccess(record, actor);
-        if (status == null || status.isBlank()) throw new MaydayApiException("1002", "Thiếu status");
-        if (!status.equals("draft") && !status.equals("pending") && !status.equals("in_progress") &&
-                !status.equals("completed") && !status.equals("cancelled")) {
-            throw new MaydayApiException("1004", "status không hợp lệ");
+        var result = recordData(record);
+        result.remove("instructions");
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> list(TaiKhoan actor, int page, int limit, String status, Long patientId) {
+        if (!auth.isStaff(actor)) throw denied();
+        if (page < 1 || limit < 1 || limit > 100 || (patientId != null && patientId < 1)
+                || (status != null && !STATES.contains(status))) {
+            throw error("1004", "Tham số bộ lọc không hợp lệ");
         }
+        Specification<HoSoBenhAn> filters = (root, query, builder) -> builder.and(
+                status == null ? builder.conjunction() : builder.equal(root.get("trangThai"), status),
+                patientId == null ? builder.conjunction() : builder.equal(root.get("benhNhan").get("maBenhNhan"), patientId));
+        var result = records.findAll(filters, PageRequest.of(page - 1, limit,
+                Sort.by(Sort.Direction.DESC, "thoiDiemTao", "maHoSo")));
+        return Map.of("items", result.getContent().stream().map(this::recordData).toList(),
+                "total_records", result.getTotalElements(), "page", page, "limit", limit);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> history(Long patientId, TaiKhoan actor) {
+        if (!auth.isStaff(actor) && !actor.getNguoi().getMaNguoi().equals(patientId)) throw denied();
+        if (!patients.existsById(patientId)) throw error("9992", "Không tìm thấy bệnh nhân");
+        List<Map<String, Object>> result = records.findByBenhNhan_MaBenhNhanOrderByThoiDiemTaoDesc(patientId)
+                .stream().map(this::recordData).toList();
+        return Map.of("items", result, "total_records", result.size());
+    }
+
+    @Transactional
+    public Map<String, Object> accept(Long id, TaiKhoan doctor) {
+        if (!auth.isDoctor(doctor)) throw denied();
+        var record = records.findForUpdate(id).orElseThrow(this::missing);
+        if (!"pending".equals(record.getTrangThai())) {
+            throw error(closed(record) ? "1004" : "1010", "Hồ sơ không thể tiếp nhận");
+        }
+        record.setBacSi(doctor.getNguoi());
+        record.setTrangThai("in_progress");
+        record.setThoiDiemTiepNhan(LocalDateTime.now());
+        return recordData(record);
+    }
+
+    @Transactional
+    public Map<String, Object> finish(Long id, String status, Object instructions, TaiKhoan actor) {
+        if (!auth.isDoctor(actor)) throw denied();
+        if (!Set.of("completed", "cancelled").contains(status)) throw error("1004", "status không hợp lệ");
+        if (instructions != null && !(instructions instanceof String)) throw error("1003", "instructions sai kiểu dữ liệu");
+        if (instructions instanceof String text && (text.length() > 5000 || text.matches("(?s).*<[^>]+>.*"))) {
+            throw error("1004", "instructions không hợp lệ");
+        }
+        var record = records.findForUpdate(id).orElseThrow(this::missing);
+        if (closed(record)) throw error("1010", "Hồ sơ đã đóng");
+        if (!"in_progress".equals(record.getTrangThai())) throw error("1004", "Hồ sơ chưa được tiếp nhận");
+        if (!assigned(record, actor)) throw denied();
         record.setTrangThai(status);
-        return recordData(records.save(record));
+        record.setHuongXuTri((String) instructions);
+        record.setThoiDiemHoanThanh(LocalDateTime.now());
+        return recordData(record);
+    }
+
+    @Transactional
+    public Map<String, Object> cancel(Long id, String status, TaiKhoan actor) {
+        if (!"cancelled".equals(status)) throw error("1004", "status chỉ có thể là cancelled");
+        var record = records.findForUpdate(id).orElseThrow(this::missing);
+        if (closed(record)) throw error("1010", "Hồ sơ đã đóng");
+        if (!auth.isAdmin(actor)) {
+            if (auth.isDoctor(actor)) {
+                if (!assigned(record, actor)) throw denied();
+            } else {
+                verifyAccess(record, actor);
+                if (auth.isStaff(actor)) throw denied();
+                if ("in_progress".equals(record.getTrangThai())) throw error("1004", "Hồ sơ đang được điều trị");
+            }
+        }
+        record.setTrangThai("cancelled");
+        record.setThoiDiemHoanThanh(LocalDateTime.now());
+        return recordData(record);
     }
 
     @Transactional
     public void delete(Long id, TaiKhoan actor) {
         HoSoBenhAn record = records.findById(id)
                 .orElseThrow(() -> new MaydayApiException("9992", "Không tìm thấy hồ sơ bệnh án"));
-        if (!auth.isAdmin(actor)) verifyAccess(record, actor);
+        if (!auth.isAdmin(actor)) throw denied();
 
         jdbc.update("DELETE FROM mayday_answer_images WHERE answer_id IN (SELECT answer_id FROM mayday_medical_record_answers WHERE medical_record_id = ?)", id);
         jdbc.update("DELETE FROM mayday_medical_record_answers WHERE medical_record_id = ?", id);
@@ -91,27 +189,37 @@ public class MaydayRecordService {
 
     private void verifyAccess(HoSoBenhAn record, TaiKhoan actor) {
         if (!auth.isStaff(actor) && !record.getBenhNhan().getMaBenhNhan().equals(actor.getNguoi().getMaNguoi())) {
-            throw new MaydayApiException("9998", "Không có quyền truy cập hồ sơ");
+            throw denied();
         }
+    }
+
+    private boolean assigned(HoSoBenhAn record, TaiKhoan actor) {
+        return record.getBacSi() != null && record.getBacSi().getMaNguoi().equals(actor.getNguoi().getMaNguoi());
+    }
+
+    private boolean closed(HoSoBenhAn record) {
+        return "completed".equals(record.getTrangThai()) || "cancelled".equals(record.getTrangThai());
     }
 
     private Map<String, Object> recordData(HoSoBenhAn record) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("medical_record_id", record.getMaHoSo());
         data.put("patient_id", record.getBenhNhan().getMaBenhNhan());
+        data.put("patient_name", record.getBenhNhan().getNguoi().getHoTen());
         data.put("template_id", record.getMaBieuMau());
         data.put("status", record.getTrangThai());
+        data.put("record_type", record.getLoaiBenhAn());
+        data.put("assigned_doctor_id", record.getBacSi() == null ? null : record.getBacSi().getMaNguoi());
+        data.put("created_by", record.getMaNguoiTao());
+        data.put("created_at", record.getThoiDiemTao());
+        data.put("updated_at", record.getThoiDiemCapNhat());
+        data.put("accepted_at", record.getThoiDiemTiepNhan());
+        data.put("completed_at", record.getThoiDiemHoanThanh());
+        data.put("instructions", record.getHuongXuTri());
         return data;
     }
 
-    private boolean isInteger(Object value) {
-        if (value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long) return true;
-        if (value instanceof String text) return text.matches("[0-9]+");
-        return false;
-    }
-
-    private long asLong(Object value) {
-        try { return Long.parseLong(String.valueOf(value)); }
-        catch (NumberFormatException exception) { return Long.MAX_VALUE; }
-    }
+    private MaydayApiException missing() { return error("9992", "Không tìm thấy hồ sơ bệnh án"); }
+    private MaydayApiException denied() { return error("1009", "Không có quyền truy cập hồ sơ"); }
+    private MaydayApiException error(String code, String message) { return new MaydayApiException(code, message); }
 }

@@ -10,7 +10,6 @@ import com.cnw.medical_system.repository.VaiTroRepository;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -20,15 +19,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import javax.crypto.SecretKey;
 import javax.management.RuntimeErrorException;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.HttpStatus;
 import com.cnw.medical_system.exception.ApiContractException;
+import com.cnw.medical_system.exception.ResourceNotFoundException;
 import org.springframework.transaction.annotation.Transactional;
 import com.cnw.medical_system.dto.request.RegisterRequest;
 import com.cnw.medical_system.dto.request.ResetPasswordRequest;
@@ -56,15 +54,16 @@ public class AuthenticationService {
     VaiTroRepository vaiTroRepository;
     TokenBlacklistService tokenBlacklistService;
     OtpService otpService;
+    JwtCredentials jwtCredentials;
+    StaffOrganizationService staffOrganization;
     UserMapper userMapper;
     // Khóa bí mật để ký token ( chuỗi phải dài tối thiểu 32 ký tự để đảm bảo chuẩn
     // SHA-256)
-    public static final String SIGNER_KEY = "MedicalSystemSecretKeyForJwtTokenSigningMustBe256BitsLong!";
     PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     ConcurrentHashMap<String, Integer> failedLoginAttempts = new ConcurrentHashMap<>();
 
     // Quên mật khẩu: kiểm tra số điện thoại và cấp mã OTP
-    @Transactional(readOnly = true)
+    @Transactional
     public String forgotPassword(ForgotPasswordRequest request) {
         // tìm tài khoản theo số điện thoại
         TaiKhoan taiKhoan = taiKhoanRepository.findByNguoi_SoDienThoai(request.getSoDienThoai())
@@ -72,15 +71,8 @@ public class AuthenticationService {
         if (!Boolean.TRUE.equals(taiKhoan.getTrangThaiHoatDong())) {
             throw new RuntimeException("Tài khoản của bạn hiện đang bị khóa ");
         }
-        // Sinh mã OTP 6 chữ số
-        String otpCode = otpService.generateOTP(request.getSoDienThoai());
-        // Giả lập gửi SMS qua Console
-        System.out.println("========================================================================");
-        System.out.println("[SMS SERVICE] Gửi tới SĐT " + request.getSoDienThoai() + " (Tài khoản: "
-                + taiKhoan.getTenDangNhap() + "):");
-        System.out.println(">>> MÃ OTP KHÔI PHỤC MẬT KHẨU CỦA BẠN LÀ: " + otpCode + " (Hiệu lực: 5 phút)");
-        System.out.println("========================================================================");
-        return "Đã gửi hướng dẫn khôi phục (Mã test: " + otpCode + ")";
+        otpService.send(request.getSoDienThoai());
+        return "Đã gửi hướng dẫn khôi phục";
     }
 
     // Đặt lại mật khẩu mới khi có mã OTP
@@ -136,28 +128,19 @@ public class AuthenticationService {
         if (nguoiRepository.existsBySoDienThoai(request.getSoDienThoai())) {
             throw new RuntimeException("Số điện thoại này đã được sử dụng");
         }
-        // 4. TÌm vai trò theo yêu cầu(roleID hoặc tenVaiTro)
-        VaiTro vaiTro = null;
-        if (request.getMaVaiTro() != null) {
-            vaiTro = vaiTroRepository.findById(request.getMaVaiTro())
-                    .orElseThrow(() -> new RuntimeException("Vai trò ID " + request.getMaVaiTro() + " không tồn tại"));
-        } else if (request.getTenVaiTro() != null) {
-            vaiTro = vaiTroRepository.findByTenVaiTro(request.getTenVaiTro())
-                    .orElseThrow(() -> new RuntimeException("Vai trò '" + request.getTenVaiTro() + "' không tồn tại"));
-        } else {
-            // mặc định không truyền thì gán vai trò bác sĩ
-            vaiTro = vaiTroRepository.findByTenVaiTro("bac_si")
-                    .or(() -> vaiTroRepository.findByTenVaiTro("doctor"))
-                    .orElseThrow(() -> new RuntimeException("Không tìm thấy vai trò bác sĩ trong hệ thống"));
+        VaiTro vaiTro = vaiTroRepository.findById(request.getMaVaiTro())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy vai trò"));
+        var staffRoles = java.util.Set.of("bac_si", "doctor", "dieu_duong", "nurse", "ky_thuat_vien", "technician");
+        if (!staffRoles.contains(vaiTro.getTenVaiTro().toLowerCase(java.util.Locale.ROOT))) {
+            throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Vai trò không dành cho nhân viên y tế");
         }
-        // Không cho tạo nhân viên với vai trò là bệnh nhân hoặc admin
-        if ("benh_nhan".equalsIgnoreCase(vaiTro.getTenVaiTro()) || "patient".equalsIgnoreCase(vaiTro.getTenVaiTro())
-                || "admin".equalsIgnoreCase(vaiTro.getTenVaiTro())) {
-            throw new RuntimeException("Chỉ được phép tạo tài khoản cho nhân viên y tế (Bác sĩ, Điều dưỡng)");
+        staffOrganization.validate(request.getMaChiNhanh(), request.getMaKhoa(), request.getMaPhong());
+        if (request.getHoTen().matches("(?is).*<\\s*/?\\s*(script|iframe|img|svg|object|embed).*")) {
+            throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Họ và tên chứa ký tự không hợp lệ");
         }
-
-        // 5. Lưu thông tin vào bảng 'nguoi'
-        Nguoi nguoi = Nguoi.builder().hoTen(request.getHoTen()).soDienThoai(request.getSoDienThoai()).build();
+        String gender = request.getGioiTinh() == null ? null : ("male".equals(request.getGioiTinh()) ? "Nam" : "Nu");
+        Nguoi nguoi = Nguoi.builder().hoTen(request.getHoTen().trim()).soDienThoai(request.getSoDienThoai())
+                .gioiTinh(gender).build();
         nguoi = nguoiRepository.save(nguoi);
 
         // 6. Lưu tài khoản vào bảng 'taikhoan' với mật khẩu đã mã hóa BCrypt
@@ -165,7 +148,8 @@ public class AuthenticationService {
                 .matKhauMaHoa(passwordEncoder.encode(request.getMatKhau())).trangThaiHoatDong(true).build();
 
         taiKhoan = taiKhoanRepository.save(taiKhoan);
-        return userMapper.toUserAdminResponse(taiKhoan);
+        staffOrganization.assign(taiKhoan.getMaTaiKhoan(), request.getMaChiNhanh(), request.getMaKhoa(), request.getMaPhong());
+        return staffOrganization.hydrate(userMapper.toUserAdminResponse(taiKhoan));
     }
 
     @Transactional
@@ -221,7 +205,7 @@ public class AuthenticationService {
     @Transactional(readOnly = true)
     public LoginResponse authenticate(LoginRequest request) {
         String loginId = request.getTenDangNhap();
-        if (!loginId.matches("^0[35789][0-9]{8}$") && !loginId.matches("^[a-zA-Z0-9_]{3,50}$")) {
+        if (request.isPhoneInput() ? !loginId.matches("^0[35789][0-9]{8}$") : !loginId.matches("^[a-zA-Z0-9_]{3,50}$")) {
             throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Số điện thoại hoặc tên đăng nhập không hợp lệ");
         }
         int attempts = failedLoginAttempts.getOrDefault(loginId, 0);
@@ -289,6 +273,8 @@ public class AuthenticationService {
                 normalizedGender = "Nam";
             } else if ("female".equals(request.getGioiTinh())) {
                 normalizedGender = "Nu";
+            } else if ("other".equals(request.getGioiTinh())) {
+                normalizedGender = "Kh";
             } else {
                 throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Giới tính không hợp lệ");
             }
@@ -311,14 +297,14 @@ public class AuthenticationService {
     }
 
     private String generateToken(TaiKhoan taiKhoan) {
-        SecretKey key = Keys.hmacShaKeyFor(SIGNER_KEY.getBytes(StandardCharsets.UTF_8));
         return Jwts.builder()
                 .id(UUID.randomUUID().toString())
                 .subject(taiKhoan.getTenDangNhap())
                 .claim("userId", taiKhoan.getMaTaiKhoan())
+                .claim("ver", jwtCredentials.version(taiKhoan))
                 .claim("role", taiKhoan.getVaiTro() != null ? taiKhoan.getVaiTro().getTenVaiTro() : "")
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + 1000 * 60 * 60 * 24))
-                .signWith(key).compact();
+                .signWith(jwtCredentials.signingKey()).compact();
     }
 }

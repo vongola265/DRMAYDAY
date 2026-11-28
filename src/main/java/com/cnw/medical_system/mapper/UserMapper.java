@@ -67,6 +67,7 @@ public interface UserMapper {
             return "male";
         if ("Nu".equals(dbGender))
             return "female";
+        if ("Kh".equals(dbGender)) return "other";
         return dbGender;
     }
 }

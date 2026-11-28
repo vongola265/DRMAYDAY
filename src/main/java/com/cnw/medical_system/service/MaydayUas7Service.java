@@ -23,7 +23,7 @@ public class MaydayUas7Service {
     public Map<String,Object> eligibility(TaiKhoan actor) {
         patientOnly(actor);
         Long userId=actor.getNguoi().getMaNguoi();
-        List<Long> rows=jdbc.query("SELECT ma_ho_so FROM hosobenhan WHERE ma_benh_nhan=? AND trang_thai NOT IN ('completed','cancelled') ORDER BY ma_ho_so DESC LIMIT 1",(rs,n)->rs.getLong(1),userId);
+        List<Long> rows=jdbc.query("SELECT ma_ho_so FROM hosobenhan WHERE ma_benh_nhan=? AND loai_benh_an='MAN' AND trang_thai='in_progress' ORDER BY ma_ho_so DESC LIMIT 1",(rs,n)->rs.getLong(1),userId);
         Map<String,Object> result=new LinkedHashMap<>(); result.put("eligible",String.valueOf(!rows.isEmpty()));
         if(!rows.isEmpty())result.put("medical_record_id",String.valueOf(rows.get(0)));
         return result;
@@ -47,6 +47,9 @@ public class MaydayUas7Service {
             throw exception;
         }
         Object status=record.get("status"); if("completed".equals(status)||"cancelled".equals(status))throw new MaydayApiException("1010","Hồ sơ đã đóng");
+        if (!"in_progress".equals(status) || !"MAN".equals(record.get("record_type"))) {
+            throw new MaydayApiException("9994", "Chưa có bệnh án mạn tính đang điều trị");
+        }
         try {
             Long id=jdbc.queryForObject("INSERT INTO nhatkyuashangngay(ma_ho_so_man,ma_benh_nhan,ngay_cham_diem,diem_san_phu_hss,diem_ngua_iss,trang_thai_ngay) VALUES(?,?,?,?,?,'HOP_LE') RETURNING ma_nhat_ky_uas",Long.class,recordId,actor.getNguoi().getMaNguoi(),date,hss,iss);
             Map<String,Object> out=new LinkedHashMap<>();out.put("id",String.valueOf(id));out.put("patient_id",String.valueOf(actor.getNguoi().getMaNguoi()));out.put("medical_record_id",String.valueOf(recordId));out.put("score_date",date.toString());out.put("iss7",String.valueOf(iss));out.put("hss7",String.valueOf(hss));out.put("uas7",String.valueOf(iss+hss));if(note!=null)out.put("note",note);return out;

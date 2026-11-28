@@ -4,6 +4,7 @@ import com.cnw.medical_system.dto.response.ApiResponse;
 import com.cnw.medical_system.factory.ApiResponseFactory;
 import com.cnw.medical_system.service.MaydayAuthService;
 import com.cnw.medical_system.service.MaydayRecordService;
+import com.cnw.medical_system.service.MaydayScreeningService;
 import com.cnw.medical_system.service.MaydayAnswerService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -27,6 +29,7 @@ import java.util.List;
 public class MaydayRecordController {
     private final MaydayAuthService auth;
     private final MaydayRecordService records;
+    private final MaydayScreeningService screening;
     private final MaydayAnswerService answers;
     private final ApiResponseFactory apiResponseFactory;
 
@@ -44,28 +47,72 @@ public class MaydayRecordController {
         return apiResponseFactory.success(records.get(parseId(id), auth.requireAccount(authorization)));
     }
 
+    @GetMapping("/classify-questions")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> classificationQuestions() {
+        return apiResponseFactory.success(screening.list());
+    }
+
+    @PostMapping("/classify")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> classify(@RequestBody Map<String, Object> body) {
+        return apiResponseFactory.success(screening.classify(body));
+    }
+
+    @GetMapping("/all")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> list(
+            @RequestHeader("Authorization") String authorization,
+            @RequestParam(defaultValue = "1") String page,
+            @RequestParam(defaultValue = "20") String limit,
+            @RequestParam(required = false) String status,
+            @RequestParam(name = "patient_id", required = false) String patient) {
+        long pageNumber = parseId(page);
+        long limitNumber = parseId(limit);
+        if (pageNumber > Integer.MAX_VALUE || limitNumber > 100) {
+            throw new com.cnw.medical_system.service.MaydayApiException("1004", "Phân trang không hợp lệ");
+        }
+        return apiResponseFactory.success(records.list(auth.requireAccount(authorization),
+                (int) pageNumber, (int) limitNumber, status, patient == null ? null : parseId(patient)));
+    }
+
+    @GetMapping("/{id}/summary")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> summary(
+            @PathVariable String id, @RequestHeader("Authorization") String authorization) {
+        return apiResponseFactory.success(records.summary(parseId(id), auth.requireAccount(authorization)));
+    }
+
+    @GetMapping("/patients/{id}/history")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> history(
+            @PathVariable String id, @RequestHeader("Authorization") String authorization) {
+        return apiResponseFactory.success(records.history(parseId(id), auth.requireAccount(authorization)));
+    }
+
+    @PostMapping("/{id}/accept")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> accept(
+            @PathVariable String id, @RequestHeader("Authorization") String authorization) {
+        return apiResponseFactory.success(records.accept(parseId(id), auth.requireAccount(authorization)));
+    }
+
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<Map<String, Object>>> put(
-            @PathVariable String id,
-            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String id, @RequestHeader("Authorization") String authorization,
             @RequestBody Map<String, Object> body) {
-        Object status = body.get("status");
-        if (status != null && !(status instanceof String)) {
-            throw new com.cnw.medical_system.service.MaydayApiException("1003", "status sai kiểu dữ liệu");
-        }
-        return apiResponseFactory.success(records.updateStatus(parseId(id), (String) status, auth.requireAccount(authorization)));
+        return apiResponseFactory.success(records.finish(parseId(id), status(body), body.get("instructions"),
+                auth.requireAccount(authorization)));
     }
 
     @PatchMapping("/{id}/status")
     public ResponseEntity<ApiResponse<Map<String, Object>>> patchStatus(
-            @PathVariable String id,
-            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String id, @RequestHeader("Authorization") String authorization,
             @RequestBody Map<String, Object> body) {
-        Object status = body.get("status");
-        if (status != null && !(status instanceof String)) {
+        return apiResponseFactory.success(records.cancel(parseId(id), status(body), auth.requireAccount(authorization)));
+    }
+
+    private String status(Map<String, Object> body) {
+        Object value = body.get("status");
+        if (value == null) throw new com.cnw.medical_system.service.MaydayApiException("1002", "Thiếu status");
+        if (!(value instanceof String status)) {
             throw new com.cnw.medical_system.service.MaydayApiException("1003", "status sai kiểu dữ liệu");
         }
-        return apiResponseFactory.success(records.updateStatus(parseId(id), (String) status, auth.requireAccount(authorization)));
+        return status;
     }
 
     @DeleteMapping("/{id}")

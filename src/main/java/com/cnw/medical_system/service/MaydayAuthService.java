@@ -29,6 +29,11 @@ public class MaydayAuthService {
         return STAFF.contains(role(account));
     }
 
+    public boolean isDoctor(TaiKhoan account) {
+        String role = role(account);
+        return "bac_si".equals(role) || "doctor".equals(role);
+    }
+
     public boolean isAdmin(TaiKhoan account) {
         return ADMINS.contains(role(account));
     }

@@ -40,7 +40,7 @@ class MedicalSystemApplicationTests {
         MvcResult createdRecord = mockMvc.perform(post("/medical_records")
                         .header("Authorization", authorization)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"template_id\":1}"))
+                        .content("{\"template_id\":\"1\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("1000"))
                 .andReturn();

@@ -84,6 +84,9 @@ public class ApiExceptionHandler {
                 .findFirst()
                 .orElse(null);
         if (missingError != null) {
+            if (missingError.getField().contains("[")) {
+                return ResponseEntity.badRequest().body(new ApiResponse<>("1003", "Phần tử không được null", null));
+            }
             String message = missingError.getDefaultMessage() != null ? missingError.getDefaultMessage()
                     : missingError.getField() + " không được để trống";
             return ResponseEntity.badRequest().body(new ApiResponse<>("1002", message, null));

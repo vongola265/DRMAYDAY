@@ -4,7 +4,6 @@ import com.cnw.medical_system.dto.response.MaydayAnswerImageResponse;
 import com.cnw.medical_system.entity.TaiKhoan;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +18,7 @@ public class MaydayAnswerService {
     private final JdbcTemplate jdbc;
     private final MaydayAuthService auth;
     private final MaydayAttachmentService attachments;
+    private final MasterDataStore catalog;
 
     @Transactional
     public Map<String,Object> saveAnswers(Long recordId,TaiKhoan actor,Map<String,Object> body) {
@@ -27,16 +27,18 @@ public class MaydayAnswerService {
         Object raw=body.get("answers");
         if(raw==null) throw new MaydayApiException("1002","Thiếu answers");
         if(!(raw instanceof List<?> input)) throw new MaydayApiException("1003","answers sai kiểu dữ liệu");
-        if(input.isEmpty()) throw new MaydayApiException("1004","answers không được rỗng");
+        if(input.isEmpty()) throw new MaydayApiException("1002","answers không được rỗng");
         if(input.size()>200) throw new MaydayApiException("1004","Tối đa 200 câu trả lời mỗi lần lưu");
         List<Map<String,Object>> saved=new ArrayList<>();
         java.util.Set<Long> questionIds=new java.util.HashSet<>();
         for(Object item:input) {
             if(!(item instanceof Map<?,?> values)) throw new MaydayApiException("1003","answer sai kiểu dữ liệu");
-            Object q=values.get("question_id"); long questionId=id(q,"question_id");
+            Object q=values.get("question_id");
+            if (q != null && !(q instanceof String)) throw new MaydayApiException("1003", "question_id phải là chuỗi");
+            long questionId=id(q,"question_id");
             if(!questionIds.add(questionId)) throw new MaydayApiException("1004","question_id không được trùng lặp");
             Object option=values.get("question_option_id"); Long optionId=option==null?null:id(option,"question_option_id");
-            validateQuestion(questionId, optionId);
+            validateQuestion(record.get("template_id").toString(), questionId, optionId);
             Object text=values.get("answer_text"); Object json=values.containsKey("answer_value")?values.get("answer_value"):values.get("answer_json");
             if(text!=null && !(text instanceof String)) throw new MaydayApiException("1003","answer_text sai kiểu dữ liệu");
             if(text==null && optionId==null && json==null) throw new MaydayApiException("1002","Thiếu giá trị câu trả lời");
@@ -122,7 +124,7 @@ public class MaydayAnswerService {
     }
 
     private Map<String,Object> record(Long id,TaiKhoan actor,boolean editable) {
-        List<Map<String,Object>> rows=jdbc.query("SELECT ma_ho_so,ma_benh_nhan,trang_thai FROM hosobenhan WHERE ma_ho_so=?",(rs,n)->Map.of("id",rs.getLong(1),"patient_id",rs.getLong(2),"status",rs.getString(3)),id);
+        List<Map<String,Object>> rows=jdbc.query("SELECT ma_ho_so,ma_benh_nhan,trang_thai,COALESCE(ma_bieu_mau,'') template_id FROM hosobenhan WHERE ma_ho_so=?",(rs,n)->Map.of("id",rs.getLong(1),"patient_id",rs.getLong(2),"status",rs.getString(3),"template_id",rs.getString(4)),id);
         if(rows.isEmpty())throw new MaydayApiException("9992","Không tìm thấy hồ sơ bệnh án"); Map<String,Object> r=rows.get(0);
         if(!auth.isStaff(actor)&&!Long.valueOf(actor.getNguoi().getMaNguoi()).equals(r.get("patient_id")))throw new MaydayApiException("1009","Không có quyền truy cập hồ sơ");
         if(editable&&("completed".equals(r.get("status"))||"cancelled".equals(r.get("status"))))throw new MaydayApiException("1010","Hồ sơ đã đóng"); return r;
@@ -139,12 +141,20 @@ public class MaydayAnswerService {
     private long id(Object v,String field){if(v==null)throw new MaydayApiException("1002","Thiếu trường bắt buộc: "+field);if(!(v instanceof String)&&!(v instanceof Number)||v instanceof Number n&&n.doubleValue()%1!=0)throw new MaydayApiException("1003",field+" sai kiểu dữ liệu");try{long x=Long.parseLong(String.valueOf(v));if(x<=0)throw new MaydayApiException("1004",field+" phải lớn hơn 0");return x;}catch(NumberFormatException e){throw new MaydayApiException("1003",field+" sai định dạng");}}
     private String toJson(Object v){try{return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(v);}catch(Exception e){throw new MaydayApiException("1003","answer_json sai định dạng");}}
     private Object jsonValue(Object value){if(value==null)return null;if(value instanceof String s){try{return new com.fasterxml.jackson.databind.ObjectMapper().readValue(s,Object.class);}catch(Exception ignored){return s;}}return value;}
-    private void validateQuestion(long questionId,Long optionId){
-        try {
-            List<Long> options=jdbc.query("SELECT unnest(option_ids) FROM mayday_test_questions WHERE question_id=?",(rs,n)->rs.getLong(1),questionId);
-            Integer found=jdbc.queryForObject("SELECT count(*) FROM mayday_test_questions WHERE question_id=?",Integer.class,questionId);
-            if(found==0) throw new MaydayApiException("9992","Không tìm thấy câu hỏi");
-            if(optionId!=null&&!options.contains(optionId)) throw new MaydayApiException("1004","Lựa chọn không thuộc câu hỏi");
-        } catch(BadSqlGrammarException ignored) { /* Non-local deployments may use their own question catalog. */ }
+    private void validateQuestion(String templateId,long questionId,Long optionId) {
+        var template = catalog.find("templates", templateId);
+        if (template != null) {
+            for (var section : template.path("sections")) {
+                for (var question : section.path("questions")) {
+                    if (!Long.toString(questionId).equals(question.path("question_id").asText())) continue;
+                    if (optionId == null) return;
+                    for (var option : question.path("options")) {
+                        if (Long.toString(optionId).equals(option.path("id").asText())) return;
+                    }
+                    throw new MaydayApiException("9992", "Lựa chọn không thuộc câu hỏi");
+                }
+            }
+        }
+        throw new MaydayApiException("9992", "Không tìm thấy câu hỏi trong biểu mẫu");
     }
 }

@@ -35,6 +35,11 @@ public class MasterDataStore {
     }
 
     public synchronized JsonNode find(String collection, String id) {
+        if (collection.equals("templates")) {
+            List<JsonNode> direct = jdbc.query("select payload from drmayday_templates where code_template=?",
+                    (rs, row) -> read(rs), id);
+            if (!direct.isEmpty()) return direct.getFirst();
+        }
         String table = table(collection);
         String sql = collection.equals("templates")
                 ? "select payload from " + table + " where code_template = ? or payload->>'id' = ?"
@@ -96,8 +101,10 @@ public class MasterDataStore {
     }
 
     public boolean isTemplateInUse(String code) {
-        Integer count = jdbc.queryForObject("select count(*) from drmayday_template_usage where code_template=?", Integer.class, code);
-        return count != null && count > 0;
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM drmayday_template_usage WHERE code_template=?)
+                    OR EXISTS(SELECT 1 FROM hosobenhan WHERE ma_bieu_mau=?)
+                """, Boolean.class, code, code));
     }
 
     @Transactional
@@ -253,5 +260,5 @@ public class MasterDataStore {
     private String json(JsonNode node){try{return mapper.writeValueAsString(node);}catch(Exception e){throw new IllegalStateException("Không thể mã hóa dữ liệu",e);}}
     private JsonNode read(ResultSet rs)throws SQLException{try{return mapper.readTree(rs.getString("payload"));}catch(Exception e){throw new SQLException("Dữ liệu JSON trong PostgreSQL không hợp lệ",e);}}
     private String table(String collection){return switch(collection){case "departments"->"drmayday_departments";case "templates"->"drmayday_templates";default->throw new IllegalArgumentException("Danh mục không hợp lệ");};}
-    private List<String> mutableFields(String collection){return collection.equals("departments")?List.of("name","description","branch_id"):List.of("name","description","version","is_active");}
+    private List<String> mutableFields(String collection){return collection.equals("departments")?List.of("name","description","branch_id"):List.of("name","description","version","is_active","record_type");}
 }

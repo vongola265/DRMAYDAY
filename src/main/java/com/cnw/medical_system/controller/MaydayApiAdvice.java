@@ -35,6 +35,9 @@ public class MaydayApiAdvice {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Object>> handleInvalidJson(HttpMessageNotReadableException exception) {
+        if (exception.getMessage().contains("Required request body is missing")) {
+            return apiResponseFactory.error("1002", "Thiếu nội dung yêu cầu");
+        }
         return apiResponseFactory.error("1003", "JSON không hợp lệ");
     }
 

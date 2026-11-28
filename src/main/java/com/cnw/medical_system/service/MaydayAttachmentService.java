@@ -5,6 +5,7 @@ import com.cnw.medical_system.entity.TaiKhoan;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -26,7 +27,6 @@ public class MaydayAttachmentService {
     private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
     private final JdbcTemplate jdbc;
     private final MaydayAuthService auth;
-    private final MaydayRecordService records;
 
     @Value("${mayday.storage.path:target/mayday-uploads}")
     private String storageDirectory;
@@ -52,7 +52,6 @@ public class MaydayAttachmentService {
             if (!auth.isStaff(actor) && !owners.get(0).equals(actor.getNguoi().getMaNguoi())) {
                 throw new MaydayApiException("1009", "Không thể tải tệp cho hồ sơ bệnh án của người khác");
             }
-            records.get(medicalRecordId, actor);
         }
         Long parsedQuestionId = questionId == null || questionId.isBlank() ? null : parsePositiveId(questionId, "question_id");
         if (parsedQuestionId != null && questionIsKnown(parsedQuestionId) == Boolean.FALSE) {
@@ -94,7 +93,7 @@ public class MaydayAttachmentService {
             Number key = keys.getKeys() == null ? null : (Number) keys.getKeys().get("ma_tep_dinh_kem");
             if (key == null) throw new MaydayApiException("1010", "Không tạo được metadata tệp");
             long id = key.longValue();
-            String fileUrl = "/api/image-attachments/view/" + id;
+            String fileUrl = viewPath(String.valueOf(id));
             jdbc.update("UPDATE tepdinhkem SET duong_dan_url = ? WHERE ma_tep_dinh_kem = ?", fileUrl, id);
             return find(id, actor);
         } catch (RuntimeException exception) {
@@ -176,7 +175,7 @@ public class MaydayAttachmentService {
         String idText = String.valueOf(id);
         return new MaydayAttachmentResponse(idText, idText, userId == null ? null : String.valueOf(userId),
                 recordId == null ? null : String.valueOf(recordId), questionId,
-                name, type, media, category, description, url == null || "pending".equals(url) ? "/api/image-attachments/view/" + idText : url,
+                name, type, media, category, description, url == null || "pending".equals(url) ? viewPath(idText) : url,
                 String.valueOf(createdAt));
     }
 
@@ -237,4 +236,9 @@ public class MaydayAttachmentService {
     }
 
     public record AttachmentFile(byte[] bytes, String mediaType) { }
+    private String viewPath(String id) {
+        return ServletUriComponentsBuilder.fromCurrentContextPath()
+                .path("/image-attachments/view/{id}").buildAndExpand(id).toUri().getRawPath();
+    }
+
 }

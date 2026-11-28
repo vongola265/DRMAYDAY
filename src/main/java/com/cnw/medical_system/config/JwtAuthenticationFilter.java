@@ -1,11 +1,11 @@
 package com.cnw.medical_system.config;
 
-import com.cnw.medical_system.service.AuthenticationService;
+import com.cnw.medical_system.service.JwtCredentials;
+import com.cnw.medical_system.repository.TaiKhoanRepository;
 import com.cnw.medical_system.service.TokenBlacklistService;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,9 +20,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import javax.crypto.SecretKey;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
 @RequiredArgsConstructor
@@ -30,6 +28,8 @@ import java.util.Collections;
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     TokenBlacklistService tokenBlacklistService;
+    JwtCredentials jwtCredentials;
+    TaiKhoanRepository accounts;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
@@ -51,25 +51,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
             try {
                 // Dùng chung SIGNER_KEY từ AuthenticationService
-                SecretKey key = Keys.hmacShaKeyFor(AuthenticationService.SIGNER_KEY.getBytes(StandardCharsets.UTF_8));
 
                 // 3. Giải mã và kiểm tra chữ ký số của Token
                 Claims claims = Jwts.parser()
-                        .verifyWith(key)
+                        .verifyWith(jwtCredentials.signingKey())
                         .build()
                         .parseSignedClaims(token)
                         .getPayload();
-                request.setAttribute("jwt_claims", claims);
-                request.setAttribute("jwt_token", token);
-
                 String username = claims.getSubject();
-                String role = claims.get("role", String.class);
-
-                // 4. Nếu Token hợp lệ, đưa thông tin người dùng vào SecurityContext của Spring
                 if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                    var authorities = Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + role));
-                    var authToken = new UsernamePasswordAuthenticationToken(username, null, authorities);
-                    SecurityContextHolder.getContext().setAuthentication(authToken);
+                    var account = accounts.findByTenDangNhap(username)
+                            .filter(user -> Boolean.TRUE.equals(user.getTrangThaiHoatDong()))
+                            .filter(user -> jwtCredentials.version(user).equals(claims.get("ver", String.class)));
+                    if (account.isPresent()) {
+                        String role = account.get().getVaiTro().getTenVaiTro();
+                        var authorities = Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + role));
+                        var authToken = new UsernamePasswordAuthenticationToken(username, null, authorities);
+                        SecurityContextHolder.getContext().setAuthentication(authToken);
+                        request.setAttribute("jwt_claims", claims);
+                        request.setAttribute("jwt_token", token);
+                    }
                 }
             } catch (Exception e) {
                 // Nếu Token hết hạn hoặc bị sửa đổi trái phép -> Bỏ qua không xác thực

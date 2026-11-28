@@ -53,6 +53,7 @@ public class UserService {
     BenhNhanRepository benhNhanRepository;
     VaiTroRepository vaiTroRepository;
     UserMapper userMapper;
+    StaffOrganizationService staffOrganization;
     PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     // Api 14: delete_user
@@ -179,7 +180,7 @@ public class UserService {
         TaiKhoan taiKhoan = taiKhoanRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Người dùng với ID " + id + " không tồn tại"));
         // 4. Chuyển đổi sang DTO trả về
-        return userMapper.toUserAdminResponse(taiKhoan);
+        return staffOrganization.hydrate(userMapper.toUserAdminResponse(taiKhoan));
     }
 
     // Api 11 : get_list_users - Lấy danh sách người dùng kèm phân trang & lọc đa

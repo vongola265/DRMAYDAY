@@ -30,6 +30,9 @@ public class HoSoBenhAn {
     @JoinColumn(name = "ma_bac_si")
     Nguoi bacSi;
 
+    @Column(name = "ma_nguoi_tao")
+    Long maNguoiTao;
+
     @Column(name = "ma_phong_kham")
     Long maPhongKham;
 
