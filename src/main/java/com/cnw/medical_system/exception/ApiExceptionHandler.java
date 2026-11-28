@@ -39,7 +39,8 @@ public class ApiExceptionHandler {
         if (path.toLowerCase(Locale.ROOT).contains("%20") || path.chars().anyMatch(Character::isWhitespace)) {
             return ResponseEntity.badRequest().body(new ApiResponse<>("1004", "Đường dẫn không hợp lệ", null));
         }
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ApiResponse<>("9992", "Không tìm thấy dữ liệu", null));
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ApiResponse<>("9992", "Không tìm thấy dữ liệu", null));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -51,7 +52,8 @@ public class ApiExceptionHandler {
         Throwable cause = e.getCause();
         while (cause != null) {
             if (cause instanceof java.time.format.DateTimeParseException) {
-                return ResponseEntity.badRequest().body(new ApiResponse<>("1004", "Định dạng ngày tháng không hợp lệ", null));
+                return ResponseEntity.badRequest()
+                        .body(new ApiResponse<>("1004", "Định dạng ngày tháng không hợp lệ", null));
             }
             cause = cause.getCause();
         }
@@ -76,8 +78,9 @@ public class ApiExceptionHandler {
         if (errors.isEmpty()) {
             return ResponseEntity.badRequest().body(new ApiResponse<>("1004", "Dữ liệu không hợp lệ", null));
         }
-        // Nếu giá trị gửi lên là null hoặc "" (rỗng) và vi phạm NotBlank/NotNull/NotEmpty -> 1002
-        // Nếu giá trị là khoảng trắng "   " -> 1004
+        // Nếu giá trị gửi lên là null hoặc "" (rỗng) và vi phạm
+        // NotBlank/NotNull/NotEmpty -> 1002
+        // Nếu giá trị là khoảng trắng " " -> 1004
         FieldError missingError = errors.stream()
                 .filter(err -> err.getCode() != null && MISSING_CODES.contains(err.getCode()))
                 .filter(err -> err.getRejectedValue() == null || "".equals(err.getRejectedValue()))
@@ -92,7 +95,8 @@ public class ApiExceptionHandler {
             return ResponseEntity.badRequest().body(new ApiResponse<>("1002", message, null));
         }
         FieldError error = errors.get(0);
-        String message = error.getDefaultMessage() != null ? error.getDefaultMessage() : error.getField() + " không hợp lệ";
+        String message = error.getDefaultMessage() != null ? error.getDefaultMessage()
+                : error.getField() + " không hợp lệ";
         return ResponseEntity.badRequest().body(new ApiResponse<>("1004", message, null));
     }
 
