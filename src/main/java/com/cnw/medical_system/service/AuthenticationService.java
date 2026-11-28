@@ -25,6 +25,7 @@ import java.util.Date;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.HttpStatus;
+import org.springframework.core.env.Environment;
 import com.cnw.medical_system.exception.ApiContractException;
 import com.cnw.medical_system.exception.ResourceNotFoundException;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +55,7 @@ public class AuthenticationService {
     VaiTroRepository vaiTroRepository;
     TokenBlacklistService tokenBlacklistService;
     OtpService otpService;
+    Environment environment;
     JwtCredentials jwtCredentials;
     StaffOrganizationService staffOrganization;
     UserMapper userMapper;
@@ -205,7 +207,10 @@ public class AuthenticationService {
     @Transactional(readOnly = true)
     public LoginResponse authenticate(LoginRequest request) {
         String loginId = request.getTenDangNhap();
-        if (request.isPhoneInput() ? !loginId.matches("^0[35789][0-9]{8}$") : !loginId.matches("^[a-zA-Z0-9_]{3,50}$")) {
+        boolean legacyDemoPhone = request.isPhoneInput() && loginId.matches("^000[0-9]{7}$")
+                && environment.getProperty("mayday.demo.legacy-phone-login", Boolean.class, false);
+        if (!legacyDemoPhone && (request.isPhoneInput() ? !loginId.matches("^0[35789][0-9]{8}$")
+                : !loginId.matches("^[a-zA-Z0-9_]{3,50}$"))) {
             throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Số điện thoại hoặc tên đăng nhập không hợp lệ");
         }
         int attempts = failedLoginAttempts.getOrDefault(loginId, 0);
