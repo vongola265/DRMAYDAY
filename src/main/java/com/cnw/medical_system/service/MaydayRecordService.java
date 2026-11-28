@@ -1,6 +1,8 @@
 package com.cnw.medical_system.service;
 
 import com.cnw.medical_system.entity.HoSoBenhAn;
+import com.cnw.medical_system.exception.ApiContractException;
+import org.springframework.http.HttpStatus;
 import com.cnw.medical_system.repository.BenhNhanRepository;
 import com.cnw.medical_system.repository.NguoiRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -62,6 +64,7 @@ public class MaydayRecordService {
             throw error("9992", "Không tìm thấy biểu mẫu đang hoạt động");
         }
 
+        String complaint = optionalText(body.get("chief_complaint"), "Mô tả triệu chứng");
         boolean doctor = auth.isDoctor(actor);
         boolean acute = "CAP".equals(template.path("record_type").asText());
         HoSoBenhAn record = records.saveAndFlush(HoSoBenhAn.builder()
@@ -70,6 +73,7 @@ public class MaydayRecordService {
                 .maNguoiTao(actor.getNguoi().getMaNguoi())
                 .loaiBenhAn(acute ? "CAP" : "MAN")
                 .maBieuMau(templateId)
+                .lyDoKham(complaint)
                 .thoiDiemTiepNhan(doctor ? LocalDateTime.now() : null)
                 .trangThai(doctor ? "in_progress" : "pending")
                 .build());
@@ -189,6 +193,31 @@ public class MaydayRecordService {
         records.delete(record);
     }
 
+    @Transactional
+    public Map<String, Object> saveExamination(Long id, TaiKhoan actor, Map<String, Object> values) {
+        var record = assignedOpenRecord(id, actor);
+        if (values.containsKey("chief_complaint")) record.setLyDoKham(optionalText(values.get("chief_complaint"), "Mô tả triệu chứng"));
+        if (values.containsKey("examination")) record.setGhiChu(optionalText(values.get("examination"), "Khám lâm sàng"));
+        if (values.containsKey("diagnosis")) record.setChanDoanXacDinh(optionalText(values.get("diagnosis"), "Chẩn đoán"));
+        if (values.containsKey("instructions")) record.setHuongXuTri(optionalText(values.get("instructions"), "Dặn dò"));
+        return recordData(record);
+    }
+
+    HoSoBenhAn assignedOpenRecord(Long id, TaiKhoan actor) {
+        if (!auth.isDoctor(actor)) throw denied();
+        var record = records.findForUpdate(id).orElseThrow(this::missing);
+        if (!assigned(record, actor)) throw denied();
+        if (!"in_progress".equals(record.getTrangThai())) throw new ApiContractException(HttpStatus.CONFLICT, "1010", "Bệnh án hiện không thể chỉnh sửa");
+        return record;
+    }
+
+    private String optionalText(Object value, String label) {
+        if (value == null) return null;
+        if (!(value instanceof String text)) throw error("1003", label + " phải là văn bản");
+        if (text.length() > 5000) throw error("1004", label + " không được vượt quá 5.000 ký tự");
+        return text.isBlank() ? null : text.strip();
+    }
+
     private void verifyAccess(HoSoBenhAn record, TaiKhoan actor) {
         if (!auth.isStaff(actor) && !record.getBenhNhan().getMaBenhNhan().equals(actor.getNguoi().getMaNguoi())) {
             throw denied();
@@ -218,6 +247,9 @@ public class MaydayRecordService {
         data.put("updated_at", record.getThoiDiemCapNhat());
         data.put("accepted_at", record.getThoiDiemTiepNhan());
         data.put("completed_at", record.getThoiDiemHoanThanh());
+        data.put("chief_complaint", record.getLyDoKham());
+        data.put("examination", record.getGhiChu());
+        data.put("diagnosis", record.getChanDoanXacDinh());
         data.put("instructions", record.getHuongXuTri());
         return data;
     }

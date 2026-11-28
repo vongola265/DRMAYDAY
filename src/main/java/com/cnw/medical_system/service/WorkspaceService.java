@@ -37,16 +37,28 @@ public class WorkspaceService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> patients(String authorization, String keyword, int page) {
+        return patientRows(authorization, keyword, page, 200, 200);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> patientPage(String authorization, String keyword, int page, int size) {
+        if (size < 1 || size > 100) throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Số bệnh nhân mỗi trang không hợp lệ");
+        var rows = patientRows(authorization, keyword, page, size, size + 1);
+        return Map.of("items", rows.subList(0, Math.min(size, rows.size())), "has_next", rows.size() > size);
+    }
+
+    private List<Map<String, Object>> patientRows(String authorization, String keyword, int page, int size, int fetch) {
         if (!auth.isStaff(auth.requireAccount(authorization))) throw denied();
         if (page < 1) throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Trang không hợp lệ");
         return jdbc.query("""
                 SELECT b.ma_benh_nhan AS id,n.ho_ten AS full_name,n.so_dien_thoai AS phone
                 FROM benhnhan b JOIN nguoi n ON n.ma_nguoi=b.ma_benh_nhan
                 WHERE strpos(lower(n.ho_ten), lower(?)) > 0 OR strpos(n.so_dien_thoai, ?) > 0
-                ORDER BY n.ho_ten,b.ma_benh_nhan LIMIT 200 OFFSET ?
+                   OR lower('BN-' || b.ma_benh_nhan) = lower(?) OR CAST(b.ma_benh_nhan AS text) = ?
+                ORDER BY n.ho_ten,b.ma_benh_nhan LIMIT ? OFFSET ?
                 """, (row, index) -> Map.<String, Object>of("id", row.getLong("id"),
                 "full_name", row.getString("full_name"), "phone", row.getString("phone")),
-                keyword.strip(), keyword.strip(), (page - 1L) * 200);
+                keyword.strip(), keyword.strip(), keyword.strip(), keyword.strip(), fetch, (page - 1L) * size);
     }
 
     @Transactional

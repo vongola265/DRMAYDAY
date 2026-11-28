@@ -38,6 +38,13 @@ public class WorkspaceController {
         return ApiResponse.success(workspace.patients(authorization, keyword, page));
     }
 
+    @GetMapping("/workspace/patients/page")
+    public ApiResponse<Map<String, Object>> patientPage(@RequestHeader("Authorization") String authorization,
+            @RequestParam(defaultValue = "") String keyword, @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "15") int limit) {
+        return ApiResponse.success(workspace.patientPage(authorization, keyword, page, limit));
+    }
+
     @PostMapping("/workspace/patients")
     public ApiResponse<WorkspacePatientResponse> createPatient(@RequestHeader("Authorization") String authorization,
             @Valid @RequestBody CreateWorkspacePatientRequest request) {

@@ -1,0 +1,168 @@
+package com.cnw.medical_system.service;
+
+import com.cnw.medical_system.entity.HoSoBenhAn;
+import com.cnw.medical_system.entity.TaiKhoan;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class WorkspaceClinicalService {
+    private final JdbcTemplate jdbc;
+    private final MaydayRecordService records;
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> read(long id, TaiKhoan actor) {
+        records.get(id, actor);
+        var visits = jdbc.queryForList("""
+                SELECT v.ma_phien_kham AS id, v.lan_kham_thu AS number, v.ngay_kham AS visit_date,
+                       n.ho_ten AS doctor_name, v.tom_tat_buoi_kham AS summary, v.dan_do AS instructions
+                FROM phienkham v JOIN nguoi n ON n.ma_nguoi=v.ma_bac_si WHERE v.ma_ho_so=?
+                ORDER BY v.lan_kham_thu DESC
+                """, id);
+        if (visits.isEmpty()) {
+            visits = jdbc.queryForList("""
+                    SELECT r.ma_ho_so AS id, 1 AS number, CAST(r.thoi_diem_tiep_nhan AS DATE) AS visit_date,
+                           n.ho_ten AS doctor_name, r.ghi_chu AS summary, r.huong_xu_tri AS instructions
+                    FROM hosobenhan r JOIN nguoi n ON n.ma_nguoi=r.ma_bac_si
+                    WHERE r.ma_ho_so=? AND r.thoi_diem_tiep_nhan IS NOT NULL
+                    """, id);
+        }
+        var prescriptions = new LinkedHashMap<Long, Map<String, Object>>();
+        for (var row : jdbc.queryForList("""
+                SELECT d.ma_don_thuoc AS id, d.ngay_ke_don AS date, d.ghi_chu_dieu_tri AS notes,
+                       d.ma_phien_kham AS visit_id,
+                       c.ma_chi_tiet_don_thuoc AS item_id, coalesce(t.ten_thuoc,c.ten_thuoc_bo_sung,c.ma_thuoc) AS medicine,
+                       c.lieu_dung AS dosage, c.thoi_gian_dung AS duration
+                FROM donthuoc d LEFT JOIN chitietdonthuoc c ON c.ma_don_thuoc=d.ma_don_thuoc
+                LEFT JOIN thuoc t ON t.ma_thuoc=c.ma_thuoc
+                WHERE d.ma_ho_so=? ORDER BY d.ngay_ke_don DESC, id DESC, item_id
+                """, id)) {
+            long orderId = ((Number) row.get("id")).longValue();
+            var order = prescriptions.computeIfAbsent(orderId, unused -> {
+                var item = new LinkedHashMap<String, Object>();
+                for (String key : List.of("id", "date", "notes", "visit_id")) item.put(key, row.get(key));
+                item.put("items", new java.util.ArrayList<Map<String, Object>>());
+                return item;
+            });
+            if (row.get("item_id") != null) {
+                @SuppressWarnings("unchecked")
+                var items = (List<Map<String, Object>>) order.get("items");
+                var item = new LinkedHashMap<String, Object>();
+                for (String key : List.of("item_id", "medicine", "dosage", "duration")) item.put(key, row.get(key));
+                items.add(item);
+            }
+        }
+        var labs = jdbc.queryForList("""
+                SELECT k.ma_ket_qua_can_lam_sang AS id, k.ma_phien_kham AS visit_id,
+                       k.wbc, k.crp, k.ige_toan_phan AS ige, k.xet_nghiem_khac AS other_tests,
+                       k.can_lam_sang_khac_ghi_chu AS notes, k.thoi_diem_thuc_hien AS performed_at
+                FROM ketquacanlamsang k JOIN phienkham v ON v.ma_phien_kham=k.ma_phien_kham
+                WHERE v.ma_ho_so=? ORDER BY k.thoi_diem_thuc_hien DESC NULLS LAST, id DESC
+                """, id);
+        return Map.of("visits", visits, "prescriptions", prescriptions.values(), "labs", labs);
+    }
+
+    @Transactional
+    public Map<String, Long> prescribe(long id, TaiKhoan actor, Map<String, Object> body) {
+        var record = records.assignedOpenRecord(id, actor);
+        if (!(body.get("items") instanceof List<?> items) || items.isEmpty() || items.size() > 30) {
+            throw invalid("Đơn thuốc cần từ 1 đến 30 dòng");
+        }
+        long visitId = currentVisit(record);
+        long orderId = jdbc.queryForObject("""
+                INSERT INTO donthuoc (ma_ho_so, ma_phien_kham, ngay_ke_don, ghi_chu_dieu_tri)
+                VALUES (?, ?, ?, ?) RETURNING ma_don_thuoc
+                """, Long.class, id, visitId, today(), text(body, "notes", 5000, false));
+        for (Object item : items) {
+            if (!(item instanceof Map<?, ?> line)) throw invalid("Dòng thuốc không hợp lệ");
+            jdbc.update("""
+                    INSERT INTO chitietdonthuoc (ma_don_thuoc, ten_thuoc_bo_sung, lieu_dung, thoi_gian_dung)
+                    VALUES (?, ?, ?, ?)
+                    """, orderId, text(line, "medicine", 255, true), text(line, "dosage", 100, true),
+                    text(line, "duration", 100, true));
+        }
+        return Map.of("id", orderId);
+    }
+
+    @Transactional
+    public Map<String, Long> addLab(long id, TaiKhoan actor, Map<String, Object> body) {
+        var record = records.assignedOpenRecord(id, actor);
+        var wbc = number(body.get("wbc"));
+        var crp = number(body.get("crp"));
+        var ige = number(body.get("ige"));
+        var tests = text(body, "other_tests", 5000, false);
+        var notes = text(body, "notes", 5000, false);
+        if (wbc == null && crp == null && ige == null && tests == null && notes == null) {
+            throw invalid("Nhập ít nhất một kết quả xét nghiệm");
+        }
+        long visitId = currentVisit(record);
+        long labId = jdbc.queryForObject("""
+                INSERT INTO ketquacanlamsang (ma_phien_kham, loai_ket_qua_can_lam_sang, wbc, crp, ige_toan_phan,
+                    xet_nghiem_khac, can_lam_sang_khac_ghi_chu, thoi_diem_thuc_hien)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) RETURNING ma_ket_qua_can_lam_sang
+                """, Long.class, visitId, record.getLoaiBenhAn(), wbc, crp, ige, tests, notes);
+        jdbc.update("CAP".equals(record.getLoaiBenhAn())
+                ? "INSERT INTO ketquacanlamsangcap (ma_ket_qua_can_lam_sang) VALUES (?)"
+                : "INSERT INTO ketquacanlamsangman (ma_ket_qua_can_lam_sang) VALUES (?)", labId);
+        return Map.of("id", labId);
+    }
+
+    private long currentVisit(HoSoBenhAn record) {
+        var last = jdbc.queryForList("""
+                SELECT ma_phien_kham AS id, ma_bac_si AS doctor_id, lan_kham_thu AS number
+                FROM phienkham WHERE ma_ho_so=? ORDER BY lan_kham_thu DESC LIMIT 1
+                """, record.getMaHoSo());
+        long doctorId = record.getBacSi().getMaNguoi();
+        if (!last.isEmpty() && ((Number) last.getFirst().get("doctor_id")).longValue() == doctorId) {
+            return ((Number) last.getFirst().get("id")).longValue();
+        }
+        if (!Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM nhanvien WHERE ma_nhan_vien=?)", Boolean.class, doctorId))) {
+            throw invalid("Bác sĩ cần được gán chi nhánh trước khi lưu dữ liệu phiên khám");
+        }
+        int number = last.isEmpty() ? 1 : ((Number) last.getFirst().get("number")).intValue() + 1;
+        LocalDate date = number == 1 && record.getThoiDiemTiepNhan() != null
+                ? record.getThoiDiemTiepNhan().toLocalDate() : today();
+        long visitId = jdbc.queryForObject("""
+                INSERT INTO phienkham (ma_ho_so, ma_bac_si, loai_benh_an, ngay_kham, lan_kham_thu, tom_tat_buoi_kham, dan_do)
+                VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ma_phien_kham
+                """, Long.class, record.getMaHoSo(), doctorId, record.getLoaiBenhAn(), date, number,
+                record.getGhiChu(), record.getHuongXuTri());
+        jdbc.update("CAP".equals(record.getLoaiBenhAn())
+                ? "INSERT INTO phienkhamcap (ma_phien_kham) VALUES (?)"
+                : "INSERT INTO phienkhamman (ma_phien_kham) VALUES (?)", visitId);
+        return visitId;
+    }
+
+    private LocalDate today() { return LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")); }
+
+    private String text(Map<?, ?> body, String key, int max, boolean required) {
+        Object value = body.get(key);
+        if (value == null && !required) return null;
+        if (!(value instanceof String text) || text.length() > max || required && text.isBlank()) {
+            throw invalid("Thông tin " + key + " không hợp lệ");
+        }
+        return text.isBlank() ? null : text.strip();
+    }
+
+    private BigDecimal number(Object value) {
+        if (value == null) return null;
+        if (!(value instanceof Number n)) throw invalid("Chỉ số xét nghiệm phải là số");
+        var decimal = new BigDecimal(n.toString()).stripTrailingZeros();
+        if (decimal.signum() < 0 || decimal.scale() > 4 || decimal.precision() - decimal.scale() > 8) {
+            throw invalid("Chỉ số xét nghiệm không hợp lệ");
+        }
+        return decimal;
+    }
+
+    private MaydayApiException invalid(String message) { return new MaydayApiException("1004", message); }
+}

@@ -82,6 +82,12 @@ public class AuthenticationService {
     public String resetPassWord(ResetPasswordRequest request) {
         TaiKhoan taiKhoan = taiKhoanRepository.findByNguoi_SoDienThoai(request.getSoDienThoai())
                 .orElseThrow(() -> new RuntimeException("Số điện thoại chưa được đăng ký trên hệ thống"));
+        if (!Boolean.TRUE.equals(taiKhoan.getTrangThaiHoatDong())) {
+            throw new ApiContractException(HttpStatus.FORBIDDEN, "1009", "Tài khoản hiện đang bị khóa");
+        }
+        if (request.getMatKhauMoi().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
+            throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Mật khẩu mới quá dài");
+        }
         // xác thực OTP
         boolean isValid = otpService.validateOtp(request.getSoDienThoai(), request.getMaOtp());
         if (!isValid)
@@ -89,6 +95,8 @@ public class AuthenticationService {
         // mã hóa BCrypt mật khẩu mới và lưu lại
         taiKhoan.setMatKhauMaHoa(passwordEncoder.encode(request.getMatKhauMoi()));
         taiKhoanRepository.save(taiKhoan);
+        failedLoginAttempts.remove(request.getSoDienThoai());
+        failedLoginAttempts.remove(taiKhoan.getTenDangNhap());
         return "Đặt lại mật khẩu thành công ";
     }
 
