@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS drmayday_lab_requests (
     requested_by bigint NOT NULL REFERENCES nguoi(ma_nguoi),
     test_name varchar(150) NOT NULL,
     notes varchar(1000),
-    result_id bigint UNIQUE REFERENCES ketquacanlamsang(ma_ket_qua_can_lam_sang) ON DELETE SET NULL,
+    result_id bigint UNIQUE,
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS drmayday_lab_requests_record_idx ON drmayday_lab_requests(record_id, id);
