@@ -4,12 +4,18 @@ import com.cnw.medical_system.dto.request.LesionEpisodeRequest;
 import com.cnw.medical_system.dto.request.LesionLocationRequest;
 import com.cnw.medical_system.dto.response.LesionEpisodeResponse;
 import com.cnw.medical_system.dto.response.LesionLocationResponse;
+import com.cnw.medical_system.dto.response.ApiResponse;
+import com.cnw.medical_system.dto.response.MaydayLesionEpisodeResponse;
+import com.cnw.medical_system.dto.response.MaydayLesionLocationResponse;
+import com.cnw.medical_system.dto.response.MaydayLesionPhotoResponse;
 import com.cnw.medical_system.entity.TaiKhoan;
+import com.cnw.medical_system.factory.ApiResponseFactory;
 import com.cnw.medical_system.service.LesionService;
 import com.cnw.medical_system.service.MaydayApiException;
-import com.cnw.medical_system.service.MaydayApiResponse;
 import com.cnw.medical_system.service.MaydayAuthService;
 import com.cnw.medical_system.service.MaydayRecordService;
+import com.cnw.medical_system.service.MaydayPhotoService;
+import com.cnw.medical_system.service.MaydayLesionPhotoService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -30,7 +36,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,24 +50,34 @@ public class MaydayLesionController {
     private final MaydayAuthService auth;
     private final MaydayRecordService records;
     private final LesionService lesions;
+    private final MaydayPhotoService photos;
+    private final MaydayLesionPhotoService lesionPhotos;
+    private final ApiResponseFactory apiResponseFactory;
 
-    @GetMapping("/api/lesion-episodes")
-    public ResponseEntity<Map<String, Object>> listEpisodes(
+    @GetMapping("/lesion-episodes")
+    public ResponseEntity<ApiResponse<List<MaydayLesionEpisodeResponse>>> listEpisodes(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         TaiKhoan actor = auth.requireAccount(authorization);
         List<LesionEpisodeResponse> episodes = auth.isStaff(actor)
                 ? lesions.listEpisodes()
                 : lesions.listEpisodesForPatient(actor.getNguoi().getMaNguoi());
-        return ResponseEntity.ok(MaydayApiResponse.success(episodes.stream().map(this::episodeData).toList()));
+        return apiResponseFactory.success(episodes.stream().map(this::episodeData).toList());
     }
 
-    @PostMapping("/api/lesion-episodes")
-    public ResponseEntity<Map<String, Object>> createEpisode(
+    @PostMapping("/lesion-episodes")
+    public ResponseEntity<ApiResponse<MaydayLesionEpisodeResponse>> createEpisode(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestBody Map<String, Object> body) {
         TaiKhoan actor = auth.requireAccount(authorization);
         long recordId = requiredId(body, "medical_record_id");
-        Map<String, Object> record = records.get(recordId, actor);
+        if (auth.isAdmin(actor)) throw new MaydayApiException("1009", "Quản trị viên không tạo đợt tổn thương");
+        Map<String, Object> record;
+        try {
+            record = records.get(recordId, actor);
+        } catch (MaydayApiException exception) {
+            if ("9998".equals(exception.getCode())) throw new MaydayApiException("1009", "Hồ sơ thuộc bệnh nhân khác");
+            throw exception;
+        }
         assertRecordEditable(record);
         long patientId = number(record.get("patient_id"));
         assertCanAccess(patientId, actor);
@@ -74,52 +89,53 @@ public class MaydayLesionController {
         request.setMedicalRecordId(recordId);
         request.setName(name);
         readEpisodeFields(body, request, false);
-        return ResponseEntity.ok(MaydayApiResponse.success(episodeData(lesions.createEpisode(request))));
+        return apiResponseFactory.success(episodeData(lesions.createEpisode(request)));
     }
 
-    @GetMapping("/api/lesion-episodes/my")
-    public ResponseEntity<Map<String, Object>> getMyEpisodes(
+    @GetMapping("/lesion-episodes/my")
+    public ResponseEntity<ApiResponse<List<MaydayLesionEpisodeResponse>>> getMyEpisodes(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestParam(value = "medical_record_id", required = false) String medicalRecordId) {
         TaiKhoan actor = auth.requireAccount(authorization);
+        if (auth.isStaff(actor)) throw new MaydayApiException("1009", "Endpoint dành cho bệnh nhân");
         List<LesionEpisodeResponse> episodes = lesions.listEpisodesForPatient(actor.getNguoi().getMaNguoi());
         if (medicalRecordId != null) {
             long recordId = parsePositiveQueryId(medicalRecordId);
             episodes = episodes.stream().filter(episode -> episode.getMedicalRecordId() != null && episode.getMedicalRecordId() == recordId).toList();
         }
-        return ResponseEntity.ok(MaydayApiResponse.success(episodes.stream().map(this::episodeData).toList()));
+        return apiResponseFactory.success(episodes.stream().map(this::episodeData).toList());
     }
 
-    @GetMapping("/api/lesion-episodes/record/{recordId}")
-    public ResponseEntity<Map<String, Object>> getEpisodesByRecord(
+    @GetMapping("/lesion-episodes/record/{recordId}")
+    public ResponseEntity<ApiResponse<List<MaydayLesionEpisodeResponse>>> getEpisodesByRecord(
             @PathVariable String recordId,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         TaiKhoan actor = auth.requireAccount(authorization);
         long id = parseId(recordId);
+        if (!auth.isStaff(actor)) throw new MaydayApiException("1009", "Endpoint dành cho nhân viên y tế");
         Map<String, Object> record = records.get(id, actor);
-        assertRecordEditable(record);
         assertCanAccess(number(record.get("patient_id")), actor);
-        return ResponseEntity.ok(MaydayApiResponse.success(lesions.listEpisodesForRecord(id).stream().map(this::episodeData).toList()));
+        return apiResponseFactory.success(lesions.listEpisodesForRecord(id).stream().map(this::episodeData).toList());
     }
 
-    @GetMapping("/api/lesion-episodes/{id}")
-    public ResponseEntity<Map<String, Object>> getEpisode(
+    @GetMapping("/lesion-episodes/{id}")
+    public ResponseEntity<ApiResponse<MaydayLesionEpisodeResponse>> getEpisode(
             @PathVariable String id,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         TaiKhoan actor = auth.requireAccount(authorization);
         LesionEpisodeResponse episode = lesions.getEpisode(parseId(id));
         assertCanAccess(episode.getPatientId(), actor);
-        return ResponseEntity.ok(MaydayApiResponse.success(episodeData(episode)));
+        return apiResponseFactory.success(episodeData(episode));
     }
 
-    @PatchMapping("/api/lesion-episodes/{id}")
-    public ResponseEntity<Map<String, Object>> patchEpisode(
+    @PatchMapping("/lesion-episodes/{id}")
+    public ResponseEntity<ApiResponse<MaydayLesionEpisodeResponse>> patchEpisode(
             @PathVariable String id,
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestBody Map<String, Object> body) {
         TaiKhoan actor = auth.requireAccount(authorization);
         LesionEpisodeResponse current = lesions.getEpisode(parseId(id));
-        assertCanAccess(current.getPatientId(), actor);
+        assertCanMutate(current.getPatientId(), actor);
         assertRecordEditable(records.get(current.getMedicalRecordId(), actor));
         if (body.isEmpty()) throw new MaydayApiException("1002", "Thiếu trường cần cập nhật");
         LesionEpisodeRequest request = new LesionEpisodeRequest();
@@ -139,28 +155,29 @@ public class MaydayLesionController {
             request.setName(name);
         }
         readEpisodeFields(body, request, true);
-        return ResponseEntity.ok(MaydayApiResponse.success(episodeData(lesions.updateEpisode(parseId(id), request))));
+        return apiResponseFactory.success(episodeData(lesions.updateEpisode(parseId(id), request)));
     }
 
-    @DeleteMapping("/api/lesion-episodes/{id}")
-    public ResponseEntity<Map<String, Object>> deleteEpisode(
+    @DeleteMapping("/lesion-episodes/{id}")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> deleteEpisode(
             @PathVariable String id,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         TaiKhoan actor = auth.requireAccount(authorization);
         LesionEpisodeResponse episode = lesions.getEpisode(parseId(id));
-        assertCanAccess(episode.getPatientId(), actor);
+        assertCanMutate(episode.getPatientId(), actor);
+        assertRecordEditable(records.get(episode.getMedicalRecordId(), actor));
         lesions.deleteEpisode(episode.getId());
-        return ResponseEntity.ok(MaydayApiResponse.success(Map.of("deleted", true)));
+        return apiResponseFactory.success(Map.of());
     }
 
-    @PostMapping("/api/lesion-locations")
-    public ResponseEntity<Map<String, Object>> createLocation(
+    @PostMapping("/lesion-locations")
+    public ResponseEntity<ApiResponse<MaydayLesionLocationResponse>> createLocation(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestBody Map<String, Object> body) {
         TaiKhoan actor = auth.requireAccount(authorization);
         long episodeId = requiredId(body, "episode_id");
         LesionEpisodeResponse episode = lesions.getEpisode(episodeId);
-        assertCanAccess(episode.getPatientId(), actor);
+        assertCanMutate(episode.getPatientId(), actor);
         assertRecordEditable(records.get(episode.getMedicalRecordId(), actor));
         String bodyPart = requiredText(body, "body_part");
         if (bodyPart.length() > 100 || containsMarkup(bodyPart)) throw invalid("body_part không hợp lệ");
@@ -169,29 +186,63 @@ public class MaydayLesionController {
         request.setEpisodeId(episodeId);
         request.setBodyPart(bodyPart);
         readLocationFields(body, request);
-        return ResponseEntity.ok(MaydayApiResponse.success(locationData(lesions.createLocation(request))));
+        return apiResponseFactory.success(locationData(lesions.createLocation(request)));
     }
 
-    @GetMapping("/api/lesion-locations/episode/{episodeId}")
-    public ResponseEntity<Map<String, Object>> getLocations(
+    @GetMapping("/lesion-locations/episode/{episodeId}")
+    public ResponseEntity<ApiResponse<List<MaydayLesionLocationResponse>>> getLocations(
             @PathVariable String episodeId,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         TaiKhoan actor = auth.requireAccount(authorization);
         LesionEpisodeResponse episode = lesions.getEpisode(parseId(episodeId));
         assertCanAccess(episode.getPatientId(), actor);
-        List<Map<String, Object>> data = lesions.listLocations(episode.getId()).stream().map(this::locationData).toList();
-        return ResponseEntity.ok(MaydayApiResponse.success(data));
+        List<MaydayLesionLocationResponse> data = lesions.listLocations(episode.getId()).stream().map(this::locationData).toList();
+        return apiResponseFactory.success(data);
     }
 
-    @PatchMapping("/api/lesion-locations/{id}")
-    public ResponseEntity<Map<String, Object>> patchLocation(
+    @GetMapping("/lesion-photos/location/{locationId}")
+    public ResponseEntity<ApiResponse<List<MaydayLesionPhotoResponse>>> getPhotosForLocation(
+            @PathVariable String locationId,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        TaiKhoan actor = auth.requireAccount(authorization);
+        LesionLocationResponse location = lesions.getLocation(parseId(locationId));
+        LesionEpisodeResponse episode = lesions.getEpisode(location.getEpisodeId());
+        assertCanAccess(episode.getPatientId(), actor);
+        return apiResponseFactory.success(lesionPhotos.list(location.getId(), actor));
+    }
+
+    @PostMapping("/lesion-photos")
+    public ResponseEntity<ApiResponse<MaydayLesionPhotoResponse>> createPhoto(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody Map<String, Object> body) {
+        return apiResponseFactory.success(lesionPhotos.create(auth.requireAccount(authorization), body));
+    }
+
+    @PatchMapping("/lesion-photos/{id}/milestone")
+    public ResponseEntity<ApiResponse<MaydayLesionPhotoResponse>> updatePhoto(
+            @PathVariable String id,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody Map<String, Object> body) {
+        return apiResponseFactory.success(lesionPhotos.update(parseId(id), auth.requireAccount(authorization), body));
+    }
+
+    @DeleteMapping("/lesion-photos/{id}")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> deletePhoto(
+            @PathVariable String id,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        lesionPhotos.delete(parseId(id), auth.requireAccount(authorization));
+        return apiResponseFactory.success(Map.of());
+    }
+
+    @PatchMapping("/lesion-locations/{id}")
+    public ResponseEntity<ApiResponse<MaydayLesionLocationResponse>> patchLocation(
             @PathVariable String id,
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestBody Map<String, Object> body) {
         TaiKhoan actor = auth.requireAccount(authorization);
         LesionLocationResponse current = lesions.getLocation(parseId(id));
         LesionEpisodeResponse parent = lesions.getEpisode(current.getEpisodeId());
-        assertCanAccess(parent.getPatientId(), actor);
+        assertCanMutate(parent.getPatientId(), actor);
         assertRecordEditable(records.get(parent.getMedicalRecordId(), actor));
         if (body.isEmpty()) throw new MaydayApiException("1002", "Thiếu trường cần cập nhật");
 
@@ -210,18 +261,20 @@ public class MaydayLesionController {
             request.setBodyPart(bodyPart);
         }
         readLocationFields(body, request);
-        return ResponseEntity.ok(MaydayApiResponse.success(locationData(lesions.updateLocation(parseId(id), request))));
+        return apiResponseFactory.success(locationData(lesions.updateLocation(parseId(id), request)));
     }
 
-    @DeleteMapping("/api/lesion-locations/{id}")
-    public ResponseEntity<Map<String, Object>> deleteLocation(
+    @DeleteMapping("/lesion-locations/{id}")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> deleteLocation(
             @PathVariable String id,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         TaiKhoan actor = auth.requireAccount(authorization);
         LesionLocationResponse location = lesions.getLocation(parseId(id));
-        assertCanAccess(lesions.getEpisode(location.getEpisodeId()).getPatientId(), actor);
+        assertCanMutate(lesions.getEpisode(location.getEpisodeId()).getPatientId(), actor);
+        LesionEpisodeResponse episode = lesions.getEpisode(location.getEpisodeId());
+        assertRecordEditable(records.get(episode.getMedicalRecordId(), actor));
         lesions.deleteLocation(location.getId());
-        return ResponseEntity.ok(MaydayApiResponse.success(Map.of("deleted", true)));
+        return apiResponseFactory.success(Map.of());
     }
 
     private void readEpisodeFields(Map<String, Object> body, LesionEpisodeRequest request, boolean partial) {
@@ -261,6 +314,9 @@ public class MaydayLesionController {
             if (!List.of("minute", "hour", "day", "week", "month").contains(value)) throw invalid("medication_unit không hợp lệ");
             unit.accept(value);
         }
+        if (body.containsKey("medication_taken_ago") != body.containsKey("medication_unit")) {
+            throw new MaydayApiException("1002", "Cần cung cấp cả medication_taken_ago và medication_unit");
+        }
     }
 
     private OffsetDateTime parseOccurredAt(Object raw) {
@@ -278,9 +334,14 @@ public class MaydayLesionController {
     private String validateTags(Object raw) {
         if (!(raw instanceof String text)) throw new MaydayApiException("1003", "context_tags sai kiểu dữ liệu");
         try {
-            List<String> values = JSON.readValue(text, new TypeReference<>() {});
-            if (values.isEmpty() || values.size() > 20 || values.stream().anyMatch(value -> value == null || value.isBlank() || value.length() > 50)) {
+            com.fasterxml.jackson.databind.JsonNode values = JSON.readTree(text);
+            if (!values.isArray() || values.isEmpty() || values.size() > 20 || text.length() > 255) {
                 throw invalid("context_tags không hợp lệ");
+            }
+            for (com.fasterxml.jackson.databind.JsonNode value : values) {
+                if (!value.isTextual() || value.asText().isBlank() || value.asText().length() > 50) {
+                    throw invalid("context_tags không hợp lệ");
+                }
             }
             return text;
         } catch (MaydayApiException exception) {
@@ -313,20 +374,24 @@ public class MaydayLesionController {
         }
         if (!(raw instanceof Number) && !(raw instanceof String)) throw new MaydayApiException("1003", "Sai kiểu dữ liệu: " + key);
         String text = String.valueOf(raw);
-        if (!text.matches("[0-9]+")) throw new MaydayApiException("1003", "Sai kiểu dữ liệu: " + key);
+        if (!text.matches("-?[0-9]+")) throw new MaydayApiException("1003", "Sai kiểu dữ liệu: " + key);
         long id = parseId(text);
         if (id <= 0) throw invalid(key + " phải lớn hơn 0");
         return id;
     }
 
     private long parseId(String text) {
-        if (text == null || !text.matches("[0-9]+")) throw new MaydayApiException("1003", "ID sai định dạng");
-        try { return Long.parseLong(text); }
+        if (text == null || !text.matches("-?[0-9]+")) throw new MaydayApiException("1003", "ID sai định dạng");
+        try {
+            long id = Long.parseLong(text);
+            if (id <= 0) throw invalid("ID phải lớn hơn 0");
+            return id;
+        }
         catch (NumberFormatException exception) { throw invalid("ID vượt giới hạn"); }
     }
 
     private long parsePositiveQueryId(String text) {
-        if (!text.matches("[0-9]+")) throw new MaydayApiException("1003", "medical_record_id sai định dạng");
+        if (!text.matches("-?[0-9]+")) throw new MaydayApiException("1003", "medical_record_id sai định dạng");
         long id = parseId(text);
         if (id <= 0) throw invalid("medical_record_id phải lớn hơn 0");
         return id;
@@ -343,47 +408,33 @@ public class MaydayLesionController {
 
     private void assertCanAccess(Long patientId, TaiKhoan actor) {
         if (!auth.isStaff(actor) && !patientId.equals(actor.getNguoi().getMaNguoi())) {
-            throw new MaydayApiException("9998", "Không có quyền truy cập tài nguyên");
+            throw new MaydayApiException("1009", "Không có quyền truy cập tài nguyên");
         }
+    }
+
+    private void assertCanMutate(Long patientId, TaiKhoan actor) {
+        if (auth.isAdmin(actor)) throw new MaydayApiException("1009", "Quản trị viên không được sửa dữ liệu tổn thương");
+        assertCanAccess(patientId, actor);
     }
 
     private boolean containsMarkup(String value) { return value != null && value.matches("(?s).*<[^>]+>.*"); }
 
     private MaydayApiException invalid(String message) { return new MaydayApiException("1004", message); }
 
-    private Map<String, Object> episodeData(LesionEpisodeResponse episode) {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("episode_id", String.valueOf(episode.getId()));
-        data.put("medical_record_id", String.valueOf(episode.getMedicalRecordId()));
-        data.put("patient_id", String.valueOf(episode.getPatientId()));
-        data.put("name", episode.getName());
-        data.put("occurred_at", format(episode.getOccurredAt()));
-        data.put("context_tags", episode.getCircumstance());
-        data.put("context_other", episode.getOtherCircumstance());
-        data.put("medication_name", episode.getMedication());
-        data.put("medication_taken_ago", episode.getMedicationDuration());
-        data.put("medication_unit", episode.getTimeUnit());
-        data.put("description", episode.getDetails());
-        data.put("created_at", episode.getCreatedAt());
-        data.put("updated_at", episode.getUpdatedAt());
-        return data;
+    private MaydayLesionEpisodeResponse episodeData(LesionEpisodeResponse episode) {
+        return new MaydayLesionEpisodeResponse(String.valueOf(episode.getId()),
+                String.valueOf(episode.getMedicalRecordId()), String.valueOf(episode.getPatientId()), episode.getName(),
+                format(episode.getOccurredAt()), episode.getCircumstance(), episode.getOtherCircumstance(),
+                episode.getMedication(), episode.getMedicationDuration(), episode.getTimeUnit(), episode.getDetails(),
+                String.valueOf(episode.getCreatedAt()), String.valueOf(episode.getUpdatedAt()));
     }
 
-    private Map<String, Object> locationData(LesionLocationResponse location) {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("lesion_location_id", String.valueOf(location.getId()));
-        data.put("episode_id", String.valueOf(location.getEpisodeId()));
-        data.put("body_part", location.getBodyPart());
-        data.put("occurred_at", format(location.getOccurredAt()));
-        data.put("context_tags", location.getCircumstance());
-        data.put("context_other", location.getOtherCircumstance());
-        data.put("medication_name", location.getRelatedMedication());
-        data.put("medication_taken_ago", location.getMedicationDuration());
-        data.put("medication_unit", location.getTimeUnit());
-        data.put("created_at", location.getCreatedAt());
-        data.put("updated_at", location.getUpdatedAt());
-        data.put("photos", new ArrayList<>());
-        return data;
+    private MaydayLesionLocationResponse locationData(LesionLocationResponse location) {
+        return new MaydayLesionLocationResponse(String.valueOf(location.getId()), String.valueOf(location.getEpisodeId()),
+                location.getBodyPart(), format(location.getOccurredAt()), location.getCircumstance(),
+                location.getOtherCircumstance(), location.getRelatedMedication(), location.getMedicationDuration(),
+                location.getTimeUnit(), String.valueOf(location.getCreatedAt()), String.valueOf(location.getUpdatedAt()),
+                photos.listForLocation(location.getId()));
     }
 
     private String format(OffsetDateTime time) { return time == null ? null : time.withOffsetSameInstant(ZoneOffset.UTC).format(OUTPUT_TIME); }

@@ -29,7 +29,7 @@ import com.cnw.medical_system.dto.request.ForgotPasswordRequest;
 import jakarta.servlet.http.HttpServletRequest;
 
 @RestController
-@RequestMapping({"/auth", "/api/v1/auth"})
+@RequestMapping("/auth")
 @RequiredArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class AuthenticationController {

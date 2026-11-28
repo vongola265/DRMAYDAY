@@ -14,7 +14,6 @@ import java.util.*;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping({"/api", "/api/v1"})
 public class MasterDataController {
     private final MasterDataService service;
     public MasterDataController(MasterDataService service) { this.service = service; }

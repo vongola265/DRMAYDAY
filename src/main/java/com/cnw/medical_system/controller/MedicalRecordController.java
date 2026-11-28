@@ -37,7 +37,7 @@ import java.time.LocalDate;
 import java.util.Map;
 
 @RestController
-@RequestMapping({"/medical-records", "/medical_records"})
+@RequestMapping("/medical-records")
 @RequiredArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class MedicalRecordController {

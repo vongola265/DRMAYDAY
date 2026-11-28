@@ -9,5 +9,5 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class MasterDataWebConfig implements WebMvcConfigurer {
     private final MasterDataAuthorizationInterceptor authorization;
     public MasterDataWebConfig(MasterDataAuthorizationInterceptor authorization) { this.authorization = authorization; }
-    @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(authorization).addPathPatterns("/api/**", "/api/v1/**"); }
+    @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(authorization).addPathPatterns("/branches", "/branches/**", "/departments", "/departments/**", "/rooms", "/rooms/**", "/templates", "/templates/**"); }
 }

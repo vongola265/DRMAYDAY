@@ -11,7 +11,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -26,7 +26,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 class MedicalSystemApplicationTests {
-    private static final String CONTEXT_PATH = "/api/v1";
 
     @Autowired
     MockMvc mockMvc;
@@ -37,80 +36,86 @@ class MedicalSystemApplicationTests {
 
     @Test
     void lesionEpisodeAndLocationCrudEndpointsWork() throws Exception {
-        MvcResult signup = mockMvc.perform(post("/auth/signup")
+        String authorization = registerPatient("0912345687");
+        MvcResult createdRecord = mockMvc.perform(post("/medical_records")
+                        .header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"template_id\":1}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("1000"))
+                .andReturn();
+        long recordId = readJson(createdRecord).path("data").path("medical_record_id").asLong();
+
+        MvcResult createdEpisode = mockMvc.perform(post("/lesion-episodes")
+                        .header("Authorization", authorization)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"full_name":"Lesion Test Patient","phone":"0912345687","password":"TestPassword123"}
-                                """))
+                                {"medical_record_id":%d,"name":"Test episode"}
+                                """.formatted(recordId)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("1000"))
+                .andExpect(jsonPath("$.data.name").value("Test episode"))
                 .andReturn();
-        long patientId = readJson(signup).path("data").path("user_id").asLong();
+        long episodeId = readJson(createdEpisode).path("data").path("episode_id").asLong();
+
+        MvcResult createdLocation = mockMvc.perform(post("/lesion-locations")
+                        .header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"episode_id":%d,"body_part":"arm"}
+                                """.formatted(episodeId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("1000"))
+                .andReturn();
+        long locationId = readJson(createdLocation).path("data").path("lesion_location_id").asLong();
+
+        mockMvc.perform(get("/lesion-locations/episode/{id}", episodeId)
+                        .header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].body_part").value("arm"));
+
+        mockMvc.perform(patch("/lesion-episodes/{id}", episodeId)
+                        .header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Updated episode\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("Updated episode"));
+
+        mockMvc.perform(patch("/lesion-locations/{id}", locationId)
+                        .header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body_part\":\"leg\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.body_part").value("leg"));
+
+        String otherPatient = registerPatient("0912345688");
+        mockMvc.perform(get("/lesion-episodes/{id}", episodeId).header("Authorization", otherPatient))
+                .andExpect(jsonPath("$.code").value("1009"));
+
+        mockMvc.perform(delete("/lesion-locations/{id}", locationId).header("Authorization", authorization))
+                .andExpect(jsonPath("$.code").value("1000"));
+        mockMvc.perform(delete("/lesion-episodes/{id}", episodeId).header("Authorization", authorization))
+                .andExpect(jsonPath("$.code").value("1000"));
+        mockMvc.perform(get("/lesion-episodes/{id}", episodeId).header("Authorization", authorization))
+                .andExpect(jsonPath("$.code").value("9992"));
+    }
+
+    private String registerPatient(String phone) throws Exception {
+        mockMvc.perform(post("/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"full_name":"Lesion Test Patient","phone":"%s","password":"TestPassword123"}
+                                """.formatted(phone)))
+                .andExpect(status().isOk());
         MvcResult login = mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"phone":"0912345687","password":"TestPassword123"}
-                                """))
+                                {"phone":"%s","password":"TestPassword123"}
+                                """.formatted(phone)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.token").isNotEmpty())
                 .andReturn();
-        String auth = "Bearer " + readJson(login).path("data").path("token").asText();
-        MvcResult createdEpisode = mockMvc.perform(post(CONTEXT_PATH + "/lesion-episodes").header("Authorization", auth)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"patientId":%d,"name":"Test episode","occurredAt":"2026-11-22T10:00:00Z","details":"Test episode"}
-                                """.formatted(patientId)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.patientId").value(patientId))
-                .andReturn();
-        long episodeId = readId(createdEpisode);
-
-        mockMvc.perform(get(CONTEXT_PATH + "/lesion-episodes/{id}", episodeId).header("Authorization", auth))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.details").value("Test episode"));
-
-        MvcResult createdLocation = mockMvc.perform(post(CONTEXT_PATH + "/lesion-episodes/{episodeId}/locations", episodeId).header("Authorization", auth)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"episodeId":0,"bodyPart":"arm","relatedMedication":"medicine","circumstance":"Test location"}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.episodeId").value(episodeId))
-                .andReturn();
-        long locationId = readId(createdLocation);
-
-        mockMvc.perform(get(CONTEXT_PATH + "/lesion-episodes/{episodeId}/locations", episodeId).header("Authorization", auth))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].bodyPart").value("arm"));
-
-        mockMvc.perform(put(CONTEXT_PATH + "/lesion-episodes/{id}", episodeId).header("Authorization", auth)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"patientId":%d,"name":"Updated episode","occurredAt":"2026-11-22T10:00:00Z","details":"Updated episode"}
-                                """.formatted(patientId)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.details").value("Updated episode"));
-
-        mockMvc.perform(put(CONTEXT_PATH + "/lesion-episodes/locations/{id}", locationId).header("Authorization", auth)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"episodeId":%d,"bodyPart":"leg","relatedMedication":"updated medicine","circumstance":"Updated location"}
-                                """.formatted(episodeId)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.bodyPart").value("leg"));
-
-        mockMvc.perform(delete(CONTEXT_PATH + "/lesion-episodes/locations/{id}", locationId).header("Authorization", auth))
-                .andExpect(status().isNoContent());
-        mockMvc.perform(delete(CONTEXT_PATH + "/lesion-episodes/{id}", episodeId).header("Authorization", auth))
-                .andExpect(status().isNoContent());
-        mockMvc.perform(get(CONTEXT_PATH + "/lesion-episodes").header("Authorization", auth))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isEmpty());
-        mockMvc.perform(get(CONTEXT_PATH + "/lesion-episodes/{id}", episodeId).header("Authorization", auth))
-                .andExpect(status().isNotFound());
-    }
-
-    private long readId(MvcResult result) throws Exception {
-        return readJson(result).path("id").asLong();
+        return "Bearer " + readJson(login).path("data").path("token").asText();
     }
 
     private com.fasterxml.jackson.databind.JsonNode readJson(MvcResult result) throws Exception {
