@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS nguoi (
     gioi_tinh VARCHAR(3),
     so_dien_thoai VARCHAR(10) NOT NULL,
     dia_chi_tinh_tp VARCHAR(100),
+    noi_lam_viec VARCHAR(255),
     dia_chi_xa_phuong VARCHAR(100),
     dia_chi_so_nha_thon_pho VARCHAR(255),
     thoi_diem_tao TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

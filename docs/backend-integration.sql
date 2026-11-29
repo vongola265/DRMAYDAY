@@ -173,3 +173,5 @@ CREATE TABLE IF NOT EXISTS drmayday_notifications (
     read_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS drmayday_notifications_person_idx ON drmayday_notifications(person_id, id DESC);
+
+ALTER TABLE nguoi ADD COLUMN IF NOT EXISTS noi_lam_viec varchar(255);

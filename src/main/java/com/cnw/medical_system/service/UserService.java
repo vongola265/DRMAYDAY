@@ -321,7 +321,7 @@ public class UserService {
         // Kiểm tra XSS đơn giản
         for (String val : java.util.Arrays.asList(request.getHoTen(), request.getDiaChiSoNhaThonPho(),
                 request.getDiaChiXaPhuong(), request.getDiaChiTinhTp(), request.getNgheNghiep(),
-                request.getDanToc(), request.getBhytSoThe(), request.getNguoiNhaHoTenDiaChi())) {
+                request.getDanToc(), request.getBhytSoThe(), request.getNguoiNhaHoTenDiaChi(), request.getNoiLamViec())) {
             if (val != null && val.matches("(?i).*<\\s*/?\\s*(script|iframe|img|svg|object|embed).*")) {
                 throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004",
                         "Nội dung chứa mã HTML/Script không hợp lệ");
@@ -342,6 +342,10 @@ public class UserService {
             nguoi.setNgaySinh(request.getNgaySinh());
         else if (request.getNamSinh() != null)
             nguoi.setNgaySinh(LocalDate.of(request.getNamSinh(), 1, 1));
+        if (request.getPresentFields().contains("noiLamViec")) {
+            String workplace = request.getNoiLamViec();
+            nguoi.setNoiLamViec(workplace == null || workplace.isBlank() ? null : workplace.strip());
+        }
         nguoiRepository.save(nguoi);
 
         if (taiKhoan.getVaiTro() == null || !isPatientRole(taiKhoan.getVaiTro().getTenVaiTro())) {

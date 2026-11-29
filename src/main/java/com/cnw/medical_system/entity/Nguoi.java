@@ -42,6 +42,9 @@ public class Nguoi {
     @Column(name = "dia_chi_so_nha_thon_pho", length = 255)
     String diaChiSoNhaThonPho;
 
+    @Column(name = "noi_lam_viec", length = 255)
+    String noiLamViec;
+
     @Column(name = "thoi_diem_tao", nullable = false, updatable = false)
     LocalDateTime thoiDiemTao;
 
