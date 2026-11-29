@@ -353,7 +353,11 @@ public class UserService {
         if (request.getHoTen() != null)
             nguoi.setHoTen(request.getHoTen().trim());
         if (request.getGioiTinh() != null)
-            nguoi.setGioiTinh(normalizeGender(request.getGioiTinh()));
+            nguoi.setGioiTinh(switch (request.getGioiTinh()) {
+                case "male", "Nam" -> "Nam";
+                case "female", "Nu", "Nữ" -> "Nu";
+                default -> throw new ApiContractException("1004", 400, "Giới tính không hợp lệ");
+            });
         else if (request.getPresentFields().contains("gioiTinh"))
             nguoi.setGioiTinh(null);
         if (request.getNgaySinh() != null)
@@ -375,7 +379,7 @@ public class UserService {
                 .orElseGet(() -> BenhNhan.builder().nguoi(nguoi).build());
         userMapper.updateBenhNhan(benhNhan, request);
         if (request.getNgheNghiep() != null)
-            benhNhan.setNgheNghiep((normalizeCareer(request.getNgheNghiep())));
+            benhNhan.setNgheNghiep(request.getNgheNghiep().strip());
         else if (request.getPresentFields().contains("ngheNghiep"))
             benhNhan.setNgheNghiep(null);
         if (request.getPresentFields().contains("danToc") && request.getDanToc() == null)
@@ -391,16 +395,6 @@ public class UserService {
 
         benhNhanRepository.save(benhNhan);
         return userMapper.toProfileResponse(taiKhoan, benhNhan);
-    }
-
-    private String normalizeCareer(String c) {
-        return switch (c.trim().toLowerCase()) {
-            case "cong nhan", "công nhân" -> "Cong nhan";
-            case "nong dan", "nông dân" -> "Nong dan";
-            case "hoc sinh - sinh vien", "học sinh - sinh viên", "sinh viên", "học sinh" -> "Hoc sinh - Sinh vien";
-            case "can bo cong chuc", "cán bộ công chức" -> "Can bo cong chuc";
-            default -> "Khac";
-        };
     }
 
     private String normalizeGender(String g) {

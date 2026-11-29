@@ -39,6 +39,8 @@ fi
     tail -25 "$log_dir/build.log" >&2
     exit 1
 }
+cp "$root/target/medical-system-0.0.1-SNAPSHOT.jar" "$log_dir/backend.jar"
+
 createdb --host=127.0.0.1 --port="$pg_port" "$db_name"
 created_db=true
 python3 "$root/scripts/mayday-test/setup-postgres.py" |
@@ -52,7 +54,7 @@ if [[ -n "${JAVA_HOME:-}" ]]; then java_bin="$JAVA_HOME/bin/java"; fi
     exec env SPRING_PROFILES_ACTIVE=test SERVER_ADDRESS=127.0.0.1 SERVER_PORT="$http_port" \
         SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:$pg_port/$db_name" SPRING_DATASOURCE_USERNAME="$PGUSER" \
         SPRING_DATASOURCE_PASSWORD="${PGPASSWORD:-}" MAYDAY_JWT_SECRET="$MAYDAY_TEST_SIGNING_KEY" \
-        MAYDAY_TEST_FIXTURES_ENABLED=true "$java_bin" -jar "$root/target/medical-system-0.0.1-SNAPSHOT.jar"
+        MAYDAY_TEST_FIXTURES_ENABLED=true "$java_bin" -jar "$log_dir/backend.jar"
 ) > "$log_dir/server.log" 2>&1 &
 server_pid=$!
 

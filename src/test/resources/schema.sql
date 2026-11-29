@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS benhnhan (
     du_lieu_kiem_thu BOOLEAN NOT NULL DEFAULT FALSE,
     ma_benh_nhan BIGINT PRIMARY KEY REFERENCES nguoi(ma_nguoi),
     ma_his VARCHAR(50) UNIQUE,
-    nghe_nghiep VARCHAR(40),
+    nghe_nghiep VARCHAR(255),
     dan_toc VARCHAR(50),
     bhyt_so_the VARCHAR(30),
     bhyt_gia_tri_den DATE,

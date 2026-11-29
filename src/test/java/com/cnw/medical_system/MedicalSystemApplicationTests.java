@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -12,6 +13,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -29,6 +31,9 @@ class MedicalSystemApplicationTests {
 
     @Autowired
     MockMvc mockMvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     @Test
     void contextLoads() {
@@ -98,6 +103,28 @@ class MedicalSystemApplicationTests {
                 .andExpect(jsonPath("$.code").value("1000"));
         mockMvc.perform(get("/lesion-episodes/{id}", episodeId).header("Authorization", authorization))
                 .andExpect(jsonPath("$.code").value("9992"));
+    }
+
+    @Test
+    void profileRetainsCareerAndDisabledAccountsCannotUseExistingSessions() throws Exception {
+        String phone = "0912345679";
+        String authorization = registerPatient(phone);
+        mockMvc.perform(put("/profile").header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"career\":\"Giáo viên\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.career").value("Giáo viên"));
+
+        mockMvc.perform(get("/profile").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.career").value("Giáo viên"));
+
+        jdbc.update("""
+                UPDATE taikhoan SET trang_thai_hoat_dong=false
+                WHERE ma_nguoi=(SELECT ma_nguoi FROM nguoi WHERE so_dien_thoai=?)
+                """, phone);
+        mockMvc.perform(get("/profile").header("Authorization", authorization))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("1009"));
     }
 
     private String registerPatient(String phone) throws Exception {

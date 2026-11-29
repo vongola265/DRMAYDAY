@@ -74,3 +74,5 @@ CREATE TABLE IF NOT EXISTS drmayday_endpoint_permissions (
     permission_id bigint NOT NULL REFERENCES quyenhan(ma_quyen_han) ON DELETE CASCADE,
     PRIMARY KEY (method, path_pattern)
 );
+ALTER TABLE benhnhan DROP CONSTRAINT IF EXISTS ck_benh_nhan_nghe_nghiep;
+ALTER TABLE benhnhan ALTER COLUMN nghe_nghiep TYPE varchar(255);

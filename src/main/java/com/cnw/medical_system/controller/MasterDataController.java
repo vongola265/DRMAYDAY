@@ -75,7 +75,13 @@ public class MasterDataController {
     @DeleteMapping("/rooms/{id}") public ApiResponse<Map<String,Object>> deleteRoom(@PathVariable long id){positiveId(id);service.deleteRoom(id);return ApiResponse.ok(Map.of());}
 
     @GetMapping({"/templates","/templates/all"}) public Map<String,Object> templates(@RequestParam(name="limit",required=false) String limit,@RequestParam(name="page",required=false) String page){
-        int size=pageNumber(limit,100,1,100),number=pageNumber(page,1,1,Integer.MAX_VALUE);List<JsonNode> rows=new ArrayList<>();service.list("templates").forEach(rows::add);int start=Math.min(rows.size(),(number-1)*size);List<JsonNode> pageRows=rows.subList(start,Math.min(rows.size(),start+size));return listResponse(pageRows,rows.size());
+        int size=pageNumber(limit,100,1,100),number=pageNumber(page,1,1,Integer.MAX_VALUE);List<JsonNode> rows=new ArrayList<>();service.list("templates").forEach(row -> {
+            if (row instanceof ObjectNode object && !object.has("description")) {
+                ObjectNode entry = object.deepCopy();
+                entry.putNull("description");
+                rows.add(entry);
+            } else rows.add(row);
+        });int start=(int)Math.min(rows.size(),(number-1L)*size);List<JsonNode> pageRows=rows.subList(start,Math.min(rows.size(),start+size));return listResponse(pageRows,rows.size());
     }
     @GetMapping("/templates/{id}") public ApiResponse<JsonNode> template(@PathVariable String id){validateTemplatePath(id);return ApiResponse.ok(service.templateDetail(id));}
     @PostMapping("/templates") public ApiResponse<JsonNode> createTemplate(@RequestBody(required=false) ObjectNode body){
@@ -117,7 +123,7 @@ public class MasterDataController {
     private Map<String,Object> listResponse(List<?> rows){return listResponse(rows,rows.size());}
     private Map<String,Object> listResponse(List<?> rows,int total){Map<String,Object> m=new LinkedHashMap<>();m.put("code","1000");m.put("message","OK");m.put("data",rows);m.put("total",total);return m;}
     private ApiContractException error(String code,int status,String message){return new ApiContractException(code,status,message);}
-    private void requireBody(ObjectNode body){if(body==null)throw error("1002",400,"Thiếu nội dung yêu cầu");}
+    private void requireBody(ObjectNode body){if(body==null||body.isEmpty())throw error("1002",400,"Thiếu nội dung yêu cầu");}
     private JsonNode required(ObjectNode b,String k){if(!b.has(k)||b.path(k).isNull())throw error("1002",400,"Thiếu trường "+k);return b.path(k);}
     private String requiredString(ObjectNode b,String k){JsonNode n=required(b,k);if(!n.isTextual())throw error("1003",400,"Kiểu dữ liệu không hợp lệ: "+k);return n.asText();}
     private String typedString(ObjectNode b,String k){JsonNode n=b.path(k);if(!n.isTextual())throw error("1003",400,"Kiểu dữ liệu không hợp lệ: "+k);return n.asText();}

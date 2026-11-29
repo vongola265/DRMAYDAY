@@ -61,9 +61,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String username = claims.getSubject();
                 if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                     var account = accounts.findByTenDangNhap(username)
-                            .filter(user -> Boolean.TRUE.equals(user.getTrangThaiHoatDong()))
                             .filter(user -> jwtCredentials.version(user).equals(claims.get("ver", String.class)));
                     if (account.isPresent()) {
+                        if (!Boolean.TRUE.equals(account.get().getTrangThaiHoatDong())) {
+                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                            response.setContentType("application/json;charset=UTF-8");
+                            response.getWriter().write("{\"code\":\"1009\",\"message\":\"Tài khoản hiện đang bị khóa\"}");
+                            return;
+                        }
                         String role = account.get().getVaiTro().getTenVaiTro();
                         var authorities = Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + role));
                         var authToken = new UsernamePasswordAuthenticationToken(username, null, authorities);

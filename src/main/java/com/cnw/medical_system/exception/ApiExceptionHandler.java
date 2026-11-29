@@ -60,6 +60,12 @@ public class ApiExceptionHandler {
         return ResponseEntity.badRequest().body(new ApiResponse<>("1003", "JSON hoặc kiểu dữ liệu không hợp lệ", null));
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> oversizedUpload() {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(new ApiResponse<>("1006", "Tệp vượt quá giới hạn cho phép", null));
+    }
+
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ApiResponse<Void>> unsupported(HttpMediaTypeNotSupportedException e) {
         return ResponseEntity.badRequest().body(new ApiResponse<>("1003", "Content-Type không được hỗ trợ", null));

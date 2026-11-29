@@ -60,6 +60,7 @@ public class MaydayRecordService {
             if (patientId <= 0) throw error("1004", "patient_id không hợp lệ");
         }
         var patient = patients.findById(patientId).orElse(null);
+        if (hasStaffAccount(patientId)) throw error("1004", "Tài khoản không phải là bệnh nhân");
         if (patient == null) {
             throw people.existsById(patientId) ? error("1004", "Tài khoản không phải là bệnh nhân")
                     : error("9992", "Không tìm thấy bệnh nhân");
@@ -186,7 +187,7 @@ public class MaydayRecordService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> history(Long patientId, TaiKhoan actor) {
-        if (!patients.existsById(patientId)) throw error("9992", "Không tìm thấy bệnh nhân");
+        if (!patients.existsById(patientId) || hasStaffAccount(patientId)) throw error("9992", "Không tìm thấy bệnh nhân");
         if (!auth.isStaff(actor) && !actor.getNguoi().getMaNguoi().equals(patientId)) throw denied();
         return records.findByBenhNhan_MaBenhNhanAndDuLieuKiemThuFalseOrderByThoiDiemTaoDesc(patientId)
                 .stream().filter(row -> canRead(row, actor)).map(this::recordData).toList();
@@ -337,6 +338,13 @@ public class MaydayRecordService {
         data.put("diagnosis", record.getChanDoanXacDinh());
         data.put("instructions", record.getHuongXuTri());
         return data;
+    }
+
+    private boolean hasStaffAccount(long personId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM taikhoan a JOIN vaitro r ON r.ma_vai_tro=a.ma_vai_tro
+                    WHERE a.ma_nguoi=? AND lower(r.ten_vai_tro) IN ('admin','director','doctor','bac_si','nurse','dieu_duong'))
+                """, Boolean.class, personId));
     }
 
     private MaydayApiException missing() { return error("9992", "Không tìm thấy hồ sơ bệnh án"); }

@@ -64,7 +64,8 @@ public class AdminUserController {
     // edit_user
     @PutMapping("/{id}")
     public ApiResponse<UserAdminResponse> editUser(@PathVariable Long id,
-            @RequestBody @Valid UpdateUserRequest request) {
+            @RequestBody(required = false) @Valid UpdateUserRequest request) {
+        if (request == null) throw new com.cnw.medical_system.exception.ApiContractException("1002", 400, "Thiếu dữ liệu cập nhật");
         return ApiResponse.success(userService.editUserByAdmin(id, request));
     }
 

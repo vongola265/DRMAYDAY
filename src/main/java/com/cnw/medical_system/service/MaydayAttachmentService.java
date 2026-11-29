@@ -213,7 +213,7 @@ public class MaydayAttachmentService {
                                                    String description, String url, Object createdAt) {
         String idText = String.valueOf(id);
         return new MaydayAttachmentResponse(idText, idText, userId == null ? null : String.valueOf(userId),
-                recordId == null ? null : String.valueOf(recordId), questionId,
+                recordId == null ? null : String.valueOf(recordId), questionId == null ? null : questionId.toString(),
                 name, type, media, category, description, url == null || "pending".equals(url) ? viewPath(idText) : url,
                 String.valueOf(createdAt));
     }

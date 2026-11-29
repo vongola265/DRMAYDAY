@@ -142,7 +142,8 @@ public class MaydayLesionPhotoService {
     }
     private String requiredText(Map<String,Object> body,String key) { Object v=body.get(key); if(v==null) throw new MaydayApiException("1002","Thiếu trường bắt buộc: "+key); if(!(v instanceof String s)) throw new MaydayApiException("1003",key+" sai kiểu dữ liệu"); return s; }
     private Integer score(Map<String,Object> body,String key,int max) {
-        Object v=body.get(key); if(v==null) return null; if(!(v instanceof String s) || !s.matches("-?[0-9]+")) throw new MaydayApiException("1003",key+" sai kiểu dữ liệu");
+        Object v=body.get(key); if(v==null) return null; if(!(v instanceof String s)) throw new MaydayApiException("1003",key+" sai kiểu dữ liệu");
+        if (!s.matches("-?[0-9]+")) throw invalid(key+" không hợp lệ");
         try { int n=Integer.parseInt(s); if(n<0||n>max) throw invalid(key+" không hợp lệ"); return n; } catch(NumberFormatException e){throw invalid(key+" không hợp lệ");}
     }
     private OffsetDateTime time(Object raw) {

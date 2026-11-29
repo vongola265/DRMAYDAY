@@ -36,11 +36,15 @@ public class RoleService {
         // 1.Kiểm tra quyền Admin
         checkAdminPermission();
 
-        String roleName = request.getName().trim().toLowerCase();
+        String requestedName = request.getName().trim();
+        String roleName = requestedName.toLowerCase(Locale.ROOT);
 
         // 2. Chặn đặt tên trung vai trò mặc định của hệ thống
         if (RESERVED_ROLES.contains(roleName)) {
-            throw new RuntimeException("Không được phép tạo vai trò trùng với vai trò hệ thống đã có: " + roleName);
+            if (!requestedName.equals(roleName)) {
+                throw new ApiContractException("1004", 400, "Mã vai trò hệ thống phải viết thường");
+            }
+            throw new ApiContractException("9996", 409, "Mã vai trò hệ thống đã tồn tại");
         }
         // 3. Kiểm tra xem tên vai trò đã tồn tại trong CSDL chưa
         if (vaiTroRepository.existsByTenVaiTroIgnoreCase(roleName)) {
