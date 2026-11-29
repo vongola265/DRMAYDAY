@@ -381,19 +381,21 @@ module.exports = {
     cleanupWeek7Fixtures({ fixtureIds }) { return cleanupTracked(fixtureIds); },
     prepareWeek8LesionPhoto({ expectedDatabaseName: db, uniquePrefix, patientId, medicalRecordId, episodeId, locationId }) {
         const fileUrl = '/api/image-attachments/test/' + uniquePrefix;
+        const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1xcAAAAASUVORK5CYII=';
         const photo = JSON.parse(query(db, `
             WITH attachment AS (
                 INSERT INTO tepdinhkem (ma_ho_so,ma_tai_khoan,ten_tep_goc,duong_dan_luu_tru,duong_dan_url,
-                                        dinh_dang_tep,loai_phuong_tien,dung_luong_byte)
+                                        dinh_dang_tep,loai_phuong_tien,dung_luong_byte,noi_dung_tep)
                 SELECT :'medicalRecordId', ma_tai_khoan, 'fixture.png', :'fileUrl', :'fileUrl',
-                       'image/png','image',68 FROM taikhoan WHERE ma_nguoi=:'patientId' RETURNING ma_tep_dinh_kem
+                       'image/png','image',octet_length(decode(:'image','base64')),decode(:'image','base64')
+                FROM taikhoan WHERE ma_nguoi=:'patientId' RETURNING ma_tep_dinh_kem
             ), photo AS (
                 INSERT INTO anhchuptonthuong (ma_tep_dinh_kem,ma_dot_ton_thuong_da,ma_vi_tri_ton_thuong,thoi_diem_chup,moc_tien_trien)
                 SELECT ma_tep_dinh_kem,:'episodeId',:'locationId',CURRENT_TIMESTAMP,'start' FROM attachment
                 RETURNING ma_anh,ma_tep_dinh_kem
             )
             SELECT json_build_object('photoId',ma_anh,'attachmentId',ma_tep_dinh_kem) FROM photo;
-        `, { fileUrl, patientId, medicalRecordId, episodeId, locationId }));
+        `, { fileUrl, image, patientId, medicalRecordId, episodeId, locationId }));
         return { ...photo, fileUrl, fixtureId: trackFixture(() => query(db, `
             BEGIN;
             DELETE FROM anhchuptonthuong WHERE ma_anh=:'photoId';
