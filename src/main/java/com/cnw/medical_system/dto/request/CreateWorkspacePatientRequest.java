@@ -24,8 +24,7 @@ public class CreateWorkspacePatientRequest extends RegisterRequest {
     private String hamletAddress;
     @Size(max = 50, message = "Mã HIS tối đa 50 ký tự")
     private String maHis;
-    @Pattern(regexp = "Cong nhan|Nong dan|Hoc sinh - Sinh vien|Can bo cong chuc|Khac",
-            message = "Nghề nghiệp không hợp lệ")
+    @Size(max = 255, message = "Nghề nghiệp tối đa 255 ký tự")
     private String career;
     @Size(max = 50, message = "Dân tộc tối đa 50 ký tự")
     private String ethnic;

@@ -127,7 +127,7 @@ public class WorkspaceService {
 
         var patient = findPatient(person.getMaNguoi());
         patient.setMaHis(clean(request.getMaHis()));
-        patient.setNgheNghiep(request.getCareer());
+        patient.setNgheNghiep(clean(request.getCareer()));
         patient.setDanToc(clean(request.getEthnic()));
         patient.setBhytSoThe(clean(request.getHealthInsuranceNumber()));
         patient.setBhytGiaTriDen(request.getHealthInsuranceValidate());

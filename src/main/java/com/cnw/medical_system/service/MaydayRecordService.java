@@ -245,6 +245,7 @@ public class MaydayRecordService {
         }
         record.setTrangThai("cancelled");
         record.setThoiDiemHoanThanh(null);
+        notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id, "Bệnh án đã được hủy");
         return canRead(record, actor) ? recordData(record) : queueData(record);
     }
 
@@ -281,6 +282,15 @@ public class MaydayRecordService {
             } catch (DateTimeParseException e) {
                 throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Ngày hẹn tái khám không hợp lệ");
             }
+        }
+        if (values.containsKey("examination") || values.containsKey("instructions")) {
+            jdbc.update("""
+                    UPDATE phienkham SET tom_tat_buoi_kham=CASE WHEN ? THEN ? ELSE tom_tat_buoi_kham END,
+                                         dan_do=CASE WHEN ? THEN ? ELSE dan_do END
+                    WHERE ma_phien_kham=(SELECT ma_phien_kham FROM phienkham
+                        WHERE ma_ho_so=? AND ma_bac_si=? ORDER BY lan_kham_thu DESC LIMIT 1)
+                    """, values.containsKey("examination"), record.getGhiChu(),
+                    values.containsKey("instructions"), record.getHuongXuTri(), id, actor.getNguoi().getMaNguoi());
         }
         return recordData(record);
     }
