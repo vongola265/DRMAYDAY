@@ -60,8 +60,54 @@ public class MaydayUas7Service {
 
     public List<Map<String,Object>> list(Long patientId,TaiKhoan actor) {
         assertPatientAccess(patientId,actor);
-        return jdbc.query("SELECT ma_nhat_ky_uas,ma_benh_nhan,ma_ho_so_man,ngay_cham_diem,diem_ngua_iss,diem_san_phu_hss,diem_uas_ngay FROM nhatkyuashangngay WHERE ma_benh_nhan=? AND EXISTS (SELECT 1 FROM hosobenhan r WHERE r.ma_ho_so=ma_ho_so_man AND NOT r.du_lieu_kiem_thu AND (? OR r.ma_bac_si=?)) ORDER BY ngay_cham_diem DESC,ma_nhat_ky_uas DESC",
-                (rs,n)->{Map<String,Object> m=new LinkedHashMap<>();m.put("id",String.valueOf(rs.getLong(1)));m.put("patient_id",String.valueOf(rs.getLong(2)));m.put("medical_record_id",String.valueOf(rs.getLong(3)));m.put("score_date",rs.getDate(4).toLocalDate().toString());m.put("iss7",String.valueOf(rs.getInt(5)));m.put("hss7",String.valueOf(rs.getInt(6)));m.put("uas7",String.valueOf(rs.getInt(7)));return m;},patientId, patientId.equals(actor.getNguoi().getMaNguoi()), actor.getNguoi().getMaNguoi());
+        boolean owner = !auth.isStaff(actor) && patientId.equals(actor.getNguoi().getMaNguoi());
+        return jdbc.query("""
+                SELECT j.ma_nhat_ky_uas, j.ma_benh_nhan, j.ma_ho_so_man, j.ngay_cham_diem,
+                       j.diem_ngua_iss, j.diem_san_phu_hss, j.diem_uas_ngay,
+                       r.trang_thai='in_progress' AND r.loai_benh_an='MAN' AS open_record
+                FROM nhatkyuashangngay j JOIN hosobenhan r ON r.ma_ho_so=j.ma_ho_so_man
+                WHERE j.ma_benh_nhan=? AND NOT r.du_lieu_kiem_thu AND (? OR r.ma_bac_si=?)
+                ORDER BY j.ngay_cham_diem DESC, j.ma_nhat_ky_uas DESC
+                """, (rs, n) -> {
+            var result = scoreEntry(rs);
+            result.put("editable", owner && rs.getBoolean("open_record"));
+            return result;
+        }, patientId, patientId.equals(actor.getNguoi().getMaNguoi()), actor.getNguoi().getMaNguoi());
+    }
+
+    @Transactional
+    public Map<String,Object> update(long scoreId, TaiKhoan actor, Map<String,Object> body) {
+        patientOnly(actor);
+        long patientId = actor.getNguoi().getMaNguoi();
+        int iss = score(body, "iss7"), hss = score(body, "hss7");
+        var states = jdbc.query("""
+                SELECT r.trang_thai FROM nhatkyuashangngay j JOIN hosobenhan r ON r.ma_ho_so=j.ma_ho_so_man
+                WHERE j.ma_nhat_ky_uas=? AND j.ma_benh_nhan=? AND r.ma_benh_nhan=?
+                  AND NOT r.du_lieu_kiem_thu AND r.loai_benh_an='MAN'
+                FOR UPDATE OF r
+                """, (rs, n) -> rs.getString(1), scoreId, patientId, patientId);
+        if (states.isEmpty()) throw new MaydayApiException("9992", "Không tìm thấy điểm UAS7");
+        if (!"in_progress".equals(states.get(0))) {
+            throw new MaydayApiException("1010", "Chỉ sửa điểm khi bệnh án mề đay mạn đang được theo dõi");
+        }
+        return jdbc.queryForObject("""
+                UPDATE nhatkyuashangngay SET diem_ngua_iss=?, diem_san_phu_hss=?
+                WHERE ma_nhat_ky_uas=? AND ma_benh_nhan=?
+                RETURNING ma_nhat_ky_uas, ma_benh_nhan, ma_ho_so_man, ngay_cham_diem,
+                          diem_ngua_iss, diem_san_phu_hss, diem_uas_ngay
+                """, (rs, n) -> scoreEntry(rs), iss, hss, scoreId, patientId);
+    }
+
+    private Map<String,Object> scoreEntry(java.sql.ResultSet rs) throws java.sql.SQLException {
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("id", Long.toString(rs.getLong(1)));
+        result.put("patient_id", Long.toString(rs.getLong(2)));
+        result.put("medical_record_id", Long.toString(rs.getLong(3)));
+        result.put("score_date", rs.getDate(4).toLocalDate().toString());
+        result.put("iss7", Integer.toString(rs.getInt(5)));
+        result.put("hss7", Integer.toString(rs.getInt(6)));
+        result.put("uas7", Integer.toString(rs.getInt(7)));
+        return result;
     }
 
     public Map<String,Object> week(Long patientId,TaiKhoan actor,String startDate) {

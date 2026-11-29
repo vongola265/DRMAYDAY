@@ -39,6 +39,14 @@ public class MaydayUas7Controller {
         return apiResponseFactory.success(uas7.list(parseId(patientId),auth.requireAccount(authorization)));
     }
 
+    @PutMapping("/{scoreId}")
+    public ResponseEntity<ApiResponse<Map<String,Object>>> update(
+            @PathVariable String scoreId,
+            @RequestHeader(value="Authorization",required=false) String authorization,
+            @RequestBody Map<String,Object> body) {
+        return apiResponseFactory.success(uas7.update(parseId(scoreId), auth.requireAccount(authorization), body));
+    }
+
     @GetMapping("/week/{patientId}")
     public ResponseEntity<ApiResponse<Map<String,Object>>> week(
             @PathVariable String patientId,
