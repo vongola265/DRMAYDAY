@@ -153,29 +153,31 @@ public class WorkspaceService {
         if (!owner && !auth.isDoctor(actor)) return List.of();
         long readerId = actor.getNguoi().getMaNguoi();
 
-        // The older application persisted each session in phienkham. Java records a single
-        // consultation on hosobenhan itself, so include it only when no session exists there.
+        // Include legacy record-level notes only when there is no persisted visit.
         return jdbc.query("""
                 SELECT visit_id, record_id, visit_number, visit_date, record_type, doctor_id, doctor.ho_ten,
-                       summary, instructions
+                       summary, instructions, diagnosis, follow_up_date
                 FROM (
                     SELECT v.ma_phien_kham AS visit_id, r.ma_ho_so AS record_id, v.lan_kham_thu AS visit_number,
                            v.ngay_kham AS visit_date, v.loai_benh_an AS record_type, v.ma_bac_si AS doctor_id,
-                           v.tom_tat_buoi_kham AS summary, v.dan_do AS instructions
+                           v.tom_tat_buoi_kham AS summary, v.dan_do AS instructions,
+                           v.chan_doan AS diagnosis, v.ngay_hen_tai_kham AS follow_up_date
                     FROM phienkham v JOIN hosobenhan r ON r.ma_ho_so=v.ma_ho_so
                     WHERE r.ma_benh_nhan=? AND NOT r.du_lieu_kiem_thu AND (? OR r.ma_bac_si=?)
                     UNION ALL
                     SELECT NULL, r.ma_ho_so, 1, CAST(r.thoi_diem_tiep_nhan AS DATE), r.loai_benh_an, r.ma_bac_si,
-                           NULL, r.huong_xu_tri
+                           r.ghi_chu, r.huong_xu_tri, r.chan_doan_xac_dinh, r.ngay_hen_tai_kham
                     FROM hosobenhan r
                     WHERE r.ma_benh_nhan=? AND NOT r.du_lieu_kiem_thu AND (? OR r.ma_bac_si=?) AND r.thoi_diem_tiep_nhan IS NOT NULL AND r.ma_bac_si IS NOT NULL
                       AND NOT EXISTS (SELECT 1 FROM phienkham v WHERE v.ma_ho_so=r.ma_ho_so)
+                      AND (r.ghi_chu IS NOT NULL OR r.chan_doan_xac_dinh IS NOT NULL OR r.huong_xu_tri IS NOT NULL OR r.trang_thai IN ('completed','done'))
                 ) history JOIN nguoi doctor ON doctor.ma_nguoi=history.doctor_id
                 ORDER BY visit_date DESC, record_id DESC, visit_number DESC
                 """, (row, index) -> new WorkspaceVisitResponse(row.getObject("visit_id", Long.class),
                 row.getLong("record_id"), row.getInt("visit_number"), row.getObject("visit_date", LocalDate.class),
                 row.getString("record_type"), row.getLong("doctor_id"), row.getString("ho_ten"),
-                row.getString("summary"), row.getString("instructions")), id, owner, readerId, id, owner, readerId);
+                row.getString("summary"), row.getString("instructions"), row.getString("diagnosis"),
+                row.getObject("follow_up_date", LocalDate.class)), id, owner, readerId, id, owner, readerId);
     }
 
     private void requirePatientAccess(String authorization, long id) {

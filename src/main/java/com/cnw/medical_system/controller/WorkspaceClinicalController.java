@@ -28,6 +28,18 @@ public class WorkspaceClinicalController {
         return ApiResponse.success(records.saveExamination(id, auth.requireAccount(token), body));
     }
 
+    @PostMapping("/visits")
+    public ApiResponse<Map<String, Object>> followUp(@PathVariable long id, @RequestHeader("Authorization") String token,
+            @RequestBody Map<String, Object> body) {
+        return ApiResponse.success(records.startFollowUp(id, auth.requireAccount(token), body));
+    }
+
+    @PostMapping("/complete")
+    public ApiResponse<Map<String, Object>> complete(@PathVariable long id, @RequestHeader("Authorization") String token,
+            @RequestBody Map<String, Object> body) {
+        return ApiResponse.success(records.completeConsultation(id, auth.requireAccount(token), body));
+    }
+
     @PostMapping("/prescriptions")
     public ApiResponse<Map<String, Long>> prescribe(@PathVariable long id, @RequestHeader("Authorization") String token,
             @RequestBody Map<String, Object> body) {

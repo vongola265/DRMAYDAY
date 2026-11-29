@@ -223,6 +223,10 @@ public class MaydayRecordService {
         if (!assigned(record, actor)) throw denied();
         record.setTrangThai(status);
         record.setHuongXuTri((String) instructions);
+        var visit = latestVisit(id);
+        if (visit != null && visit.doctorId().equals(actor.getNguoi().getMaNguoi())) {
+            jdbc.update("UPDATE phienkham SET dan_do=? WHERE ma_phien_kham=?", instructions, visit.id());
+        }
         record.setThoiDiemHoanThanh("completed".equals(status) ? LocalDateTime.now() : null);
         notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id,
                 "completed".equals(status) ? "Bệnh án đã hoàn tất" : "Bệnh án đã được hủy");
@@ -270,36 +274,146 @@ public class MaydayRecordService {
 
     @Transactional
     public Map<String, Object> saveExamination(Long id, TaiKhoan actor, Map<String, Object> values) {
+        return saveVisit(id, actor, values, false, false);
+    }
+
+    @Transactional
+    public Map<String, Object> startFollowUp(Long id, TaiKhoan actor, Map<String, Object> values) {
+        return saveVisit(id, actor, values, true, false);
+    }
+
+    @Transactional
+    public Map<String, Object> completeConsultation(Long id, TaiKhoan actor, Map<String, Object> values) {
+        return saveVisit(id, actor, values, false, true);
+    }
+
+    private record Visit(Long id, Long doctorId, int number, LocalDate date, String summary) {}
+
+    private Map<String, Object> saveVisit(Long id, TaiKhoan actor, Map<String, Object> values, boolean followUp, boolean complete) {
         var record = assignedOpenRecord(id, actor);
+        var latest = latestVisit(id);
+        long doctorId = actor.getNguoi().getMaNguoi();
+        boolean ownsLatest = latest != null && latest.doctorId().equals(doctorId);
+
+        assertExpectedVisit(values, ownsLatest ? latest.id() : null);
+        if (followUp) {
+            if (ownsLatest ? latest.summary() == null || latest.summary().isBlank() : record.getGhiChu() == null) {
+                throw error("1004", "Lưu nội dung phiên hiện tại trước khi ghi phiên tái khám");
+            }
+            if (latest == null) latest = insertVisit(record, 1, visitDate(record, 1));
+            record.setLyDoKham(null);
+            record.setGhiChu(null);
+            record.setChanDoanXacDinh(null);
+            record.setHuongXuTri(null);
+            record.setNgayHenTaiKham(null);
+        }
         if (values.containsKey("chief_complaint")) record.setLyDoKham(optionalText(values.get("chief_complaint"), "Mô tả triệu chứng"));
         if (values.containsKey("examination")) record.setGhiChu(optionalText(values.get("examination"), "Khám lâm sàng"));
         if (values.containsKey("diagnosis")) record.setChanDoanXacDinh(optionalText(values.get("diagnosis"), "Chẩn đoán"));
         if (values.containsKey("instructions")) record.setHuongXuTri(optionalText(values.get("instructions"), "Dặn dò"));
         if (values.containsKey("follow_up_date")) {
-            String followUp = optionalText(values.get("follow_up_date"), "Ngày hẹn tái khám");
+            String nextDate = optionalText(values.get("follow_up_date"), "Ngày hẹn tái khám");
             try {
-                record.setNgayHenTaiKham(followUp == null ? null : LocalDate.parse(followUp));
+                record.setNgayHenTaiKham(nextDate == null ? null : LocalDate.parse(nextDate));
             } catch (DateTimeParseException e) {
                 throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Ngày hẹn tái khám không hợp lệ");
             }
         }
-        if (values.containsKey("examination") || values.containsKey("instructions")) {
-            jdbc.update("""
-                    UPDATE phienkham SET tom_tat_buoi_kham=CASE WHEN ? THEN ? ELSE tom_tat_buoi_kham END,
-                                         dan_do=CASE WHEN ? THEN ? ELSE dan_do END
-                    WHERE ma_phien_kham=(SELECT ma_phien_kham FROM phienkham
-                        WHERE ma_ho_so=? AND ma_bac_si=? ORDER BY lan_kham_thu DESC LIMIT 1)
-                    """, values.containsKey("examination"), record.getGhiChu(),
-                    values.containsKey("instructions"), record.getHuongXuTri(), id, actor.getNguoi().getMaNguoi());
+        if ((followUp || complete) && record.getGhiChu() == null) {
+            throw error("1004", "Cần ghi nội dung khám lâm sàng");
         }
-        return recordData(record);
+
+        Visit current = ownsLatest ? latest : null;
+        boolean updateNotes = values.keySet().stream().anyMatch(Set.of("chief_complaint", "examination",
+                "diagnosis", "instructions", "follow_up_date")::contains);
+        if (followUp || complete || updateNotes && (current != null || record.getGhiChu() != null
+                || record.getChanDoanXacDinh() != null || record.getHuongXuTri() != null || record.getNgayHenTaiKham() != null)) {
+            if (current == null || followUp) {
+                int number = latest == null ? 1 : latest.number() + 1;
+                current = insertVisit(record, number, visitDate(record, number));
+            }
+            LocalDate nextDate = record.getNgayHenTaiKham();
+            if (nextDate != null && nextDate.isBefore(current.date())) {
+                throw error("1004", "Ngày hẹn tái khám phải từ ngày khám trở đi");
+            }
+            jdbc.update("""
+                    UPDATE phienkham SET ly_do_kham=?, tom_tat_buoi_kham=?, chan_doan=?, dan_do=?, ngay_hen_tai_kham=?
+                    WHERE ma_phien_kham=?
+                    """, record.getLyDoKham(), record.getGhiChu(), record.getChanDoanXacDinh(), record.getHuongXuTri(),
+                    nextDate, current.id());
+        }
+        if (complete) {
+            record.setTrangThai("completed");
+            record.setThoiDiemHoanThanh(LocalDateTime.now());
+            notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id, "Bệnh án đã hoàn tất");
+        }
+        var response = recordData(record);
+        if (current != null) response.put("visit_id", current.id());
+        return response;
+    }
+
+    long currentVisit(HoSoBenhAn record, Map<String, Object> values) {
+        var latest = latestVisit(record.getMaHoSo());
+        boolean ownsLatest = latest != null && latest.doctorId().equals(record.getBacSi().getMaNguoi());
+        assertExpectedVisit(values, ownsLatest ? latest.id() : null);
+        if (ownsLatest) return latest.id();
+        int number = latest == null ? 1 : latest.number() + 1;
+        return insertVisit(record, number, visitDate(record, number)).id();
+    }
+
+    private void assertExpectedVisit(Map<String, Object> values, Long actual) {
+        if (!values.containsKey("visit_id")) return;
+        Object expected = values.get("visit_id");
+        boolean matches = expected == null ? actual == null : (expected instanceof Integer || expected instanceof Long)
+                && java.util.Objects.equals(((Number) expected).longValue(), actual);
+        if (!matches) {
+            throw new ApiContractException(HttpStatus.CONFLICT, "1010", "Phiên khám hiện hành đã thay đổi. Tải lại bệnh án rồi thử lại.");
+        }
+    }
+
+    private Visit latestVisit(long recordId) {
+        return jdbc.query("""
+                SELECT ma_phien_kham, ma_bac_si, lan_kham_thu, ngay_kham, tom_tat_buoi_kham
+                FROM phienkham WHERE ma_ho_so=? ORDER BY lan_kham_thu DESC LIMIT 1
+                """, (rs, row) -> new Visit(rs.getLong(1), rs.getLong(2), rs.getInt(3),
+                rs.getObject(4, LocalDate.class), rs.getString(5)), recordId).stream().findFirst().orElse(null);
+    }
+
+    private LocalDate visitDate(HoSoBenhAn record, int number) {
+        return number == 1 && record.getThoiDiemTiepNhan() != null
+                ? record.getThoiDiemTiepNhan().toLocalDate() : LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+    }
+
+    private Visit insertVisit(HoSoBenhAn record, int number, LocalDate date) {
+        long doctorId = record.getBacSi().getMaNguoi();
+        if (!Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM nhanvien WHERE ma_nhan_vien=?)", Boolean.class, doctorId))) {
+            throw error("1004", "Bác sĩ cần được quản trị viên gán chi nhánh trước khi lưu phiên khám");
+        }
+        var nextDate = record.getNgayHenTaiKham();
+        long visitId = jdbc.queryForObject("""
+                INSERT INTO phienkham (ma_ho_so, ma_bac_si, loai_benh_an, ngay_kham, lan_kham_thu,
+                    ly_do_kham, tom_tat_buoi_kham, chan_doan, dan_do, ngay_hen_tai_kham)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ma_phien_kham
+                """, Long.class, record.getMaHoSo(), doctorId, record.getLoaiBenhAn(), date, number,
+                record.getLyDoKham(), record.getGhiChu(), record.getChanDoanXacDinh(), record.getHuongXuTri(),
+                nextDate != null && !nextDate.isBefore(date) ? nextDate : null);
+        jdbc.update("CAP".equals(record.getLoaiBenhAn())
+                ? "INSERT INTO phienkhamcap (ma_phien_kham) VALUES (?)"
+                : "INSERT INTO phienkhamman (ma_phien_kham) VALUES (?)", visitId);
+        return new Visit(visitId, doctorId, number, date, record.getGhiChu());
     }
 
     HoSoBenhAn assignedOpenRecord(Long id, TaiKhoan actor) {
+        var record = assignedRecord(id, actor);
+        if (!"in_progress".equals(record.getTrangThai())) throw new ApiContractException(HttpStatus.CONFLICT, "1010", "Bệnh án hiện không thể chỉnh sửa");
+        return record;
+    }
+
+    HoSoBenhAn assignedRecord(Long id, TaiKhoan actor) {
         if (!auth.isDoctor(actor)) throw denied();
         var record = records.findForUpdate(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
         if (!assigned(record, actor)) throw denied();
-        if (!"in_progress".equals(record.getTrangThai())) throw new ApiContractException(HttpStatus.CONFLICT, "1010", "Bệnh án hiện không thể chỉnh sửa");
         return record;
     }
 

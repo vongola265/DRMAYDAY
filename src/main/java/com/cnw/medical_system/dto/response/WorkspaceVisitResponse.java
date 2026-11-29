@@ -6,4 +6,5 @@ import java.time.LocalDate;
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
 public record WorkspaceVisitResponse(Long visitId, long medicalRecordId, int visitNumber, LocalDate visitDate,
-        String recordType, long doctorId, String doctorName, String summary, String instructions) {}
+        String recordType, long doctorId, String doctorName, String summary, String instructions,
+        String diagnosis, LocalDate followUpDate) {}
