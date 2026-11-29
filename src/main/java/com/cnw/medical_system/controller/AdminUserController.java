@@ -51,8 +51,11 @@ public class AdminUserController {
             @RequestParam(defaultValue = "20") int limit,
             @RequestParam(name = "role_id", required = false) Long roleId,
             @RequestParam(required = false) String keyword,
-            @RequestParam(name = "is_active", required = false) Integer isActive) {
-        return userService.getListUsers(page, limit, roleId, keyword, isActive);
+            @RequestParam(name = "is_active", required = false) Integer isActive,
+            @RequestParam(name = "branch_id", required = false) Long branchId,
+            @RequestParam(name = "department_id", required = false) Long departmentId,
+            @RequestParam(name = "room_id", required = false) Long roomId) {
+        return userService.getListUsers(page, limit, roleId, keyword, isActive, branchId, departmentId, roomId);
     }
 
     // get_user_detail

@@ -32,6 +32,11 @@ public class WorkspaceController {
         return ApiResponse.success(workspace.session(authorization));
     }
 
+    @GetMapping("/workspace/organization")
+    public ApiResponse<Map<String, Object>> myOrganization(@RequestHeader("Authorization") String authorization) {
+        return ApiResponse.success(workspace.myOrganization(authorization));
+    }
+
     @GetMapping("/workspace/patients")
     public ApiResponse<List<Map<String, Object>>> patients(@RequestHeader("Authorization") String authorization,
             @RequestParam(defaultValue = "") String keyword, @RequestParam(defaultValue = "1") int page) {
@@ -43,8 +48,14 @@ public class WorkspaceController {
             @RequestParam(defaultValue = "") String keyword, @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "15") int limit, @RequestParam(required = false) String gender,
             @RequestParam(name = "birth_year_from", required = false) Integer from,
-            @RequestParam(name = "birth_year_to", required = false) Integer to) {
-        return ApiResponse.success(workspace.patientPage(authorization, keyword, page, limit, gender, from, to));
+            @RequestParam(name = "birth_year_to", required = false) Integer to,
+            @RequestParam(name = "province", required = false) List<String> provinces) {
+        return ApiResponse.success(workspace.patientPage(authorization, keyword, page, limit, gender, from, to, provinces));
+    }
+
+    @GetMapping("/workspace/patients/filter-options")
+    public ApiResponse<Map<String, List<String>>> patientFilterOptions(@RequestHeader("Authorization") String authorization) {
+        return ApiResponse.success(Map.of("provinces", workspace.patientProvinces(authorization)));
     }
 
     @PostMapping("/workspace/patients")

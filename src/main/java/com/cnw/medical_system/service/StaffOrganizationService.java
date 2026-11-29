@@ -51,6 +51,29 @@ public class StaffOrganizationService {
                 """, personId, branchId);
     }
 
+    public java.util.List<Long> accountsAt(Long branchId, Long departmentId, Long roomId) {
+        for (Long id : new Long[]{branchId, departmentId, roomId}) {
+            if (id != null && id <= 0) throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Mã đơn vị phải là số dương");
+        }
+        return jdbc.queryForList("""
+                SELECT account_id FROM drmayday_staff_assignments
+                WHERE (CAST(? AS bigint) IS NULL OR branch_id=?)
+                  AND (CAST(? AS bigint) IS NULL OR department_id=?)
+                  AND (CAST(? AS bigint) IS NULL OR room_id=?)
+                """, Long.class, branchId, branchId, departmentId, departmentId, roomId, roomId);
+    }
+
+    public java.util.Map<String, Object> describe(Long accountId) {
+        return jdbc.queryForList("""
+                SELECT b.ten_chi_nhanh AS branch, d.name AS department, r.ten_phong_kham AS room
+                FROM drmayday_staff_assignments a
+                LEFT JOIN chinhanh b ON b.ma_chi_nhanh=a.branch_id
+                LEFT JOIN drmayday_departments d ON d.id=a.department_id
+                LEFT JOIN phongkham r ON r.ma_phong_kham=a.room_id
+                WHERE a.account_id=?
+                """, accountId).stream().findFirst().orElseGet(java.util.Map::of);
+    }
+
     public UserAdminResponse hydrate(UserAdminResponse response) {
         jdbc.query("""
                 SELECT branch_id,department_id,room_id FROM drmayday_staff_assignments WHERE account_id=?

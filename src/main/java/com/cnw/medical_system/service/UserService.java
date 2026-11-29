@@ -204,7 +204,8 @@ public class UserService {
     // Api 11 : get_list_users - Lấy danh sách người dùng kèm phân trang & lọc đa
     // điều kiện
     @Transactional(readOnly = true)
-    public UserListResponse getListUsers(int page, int limit, Long roleId, String keyword, Integer isActive) {
+    public UserListResponse getListUsers(int page, int limit, Long roleId, String keyword, Integer isActive,
+            Long branchId, Long departmentId, Long roomId) {
         // 1. Kiểm tra quyền Admin
         TaiKhoan currentAccount = getCurrentAccount();
         if (currentAccount.getVaiTro() == null
@@ -222,8 +223,11 @@ public class UserService {
             throw new RuntimeException("Mã vai trò (role_id) phải là số nguyên dương");
         }
         // 3. xây dựng điều kiện lọc động (Specification)
+        boolean byOrganization = branchId != null || departmentId != null || roomId != null;
+        var accountIds = byOrganization ? staffOrganization.accountsAt(branchId, departmentId, roomId) : List.<Long>of();
         Specification<TaiKhoan> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+            if (byOrganization) predicates.add(accountIds.isEmpty() ? cb.disjunction() : root.get("maTaiKhoan").in(accountIds));
             // Nếu lọc theo vai trò
             if (roleId != null) {
                 predicates.add(cb.equal(root.get("vaiTro").get("maVaiTro"), roleId));

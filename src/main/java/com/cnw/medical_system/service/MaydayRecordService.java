@@ -151,9 +151,11 @@ public class MaydayRecordService {
     public Map<String, Object> list(TaiKhoan actor, int page, int limit, String status, Long patientId,
             String type, String keyword) {
         if (!auth.isStaff(actor)) throw denied();
+        var statuses = status == null ? List.<String>of() : List.of(status.split(",", -1));
+        var types = type == null ? List.<String>of() : List.of(type.split(",", -1));
         if (page < 1 || limit < 1 || limit > 100 || (patientId != null && patientId < 1)
-                || (status != null && !STATES.contains(status))
-                || (type != null && !Set.of("CAP", "MAN").contains(type))
+                || !STATES.containsAll(statuses)
+                || !Set.of("CAP", "MAN").containsAll(types)
                 || (keyword != null && keyword.length() > 100)) {
             throw error("1004", "Tham số bộ lọc không hợp lệ");
         }
@@ -174,8 +176,8 @@ public class MaydayRecordService {
             var scope = auth.isAdmin(actor) ? builder.conjunction() : auth.isDoctor(actor)
                     ? builder.or(queue, builder.equal(doctor, actor.getNguoi().getMaNguoi())) : queue;
             return builder.and(scope, builder.isFalse(root.get("duLieuKiemThu")),
-                    status == null ? builder.conjunction() : builder.equal(root.get("trangThai"), status),
-                    type == null ? builder.conjunction() : builder.equal(root.get("loaiBenhAn"), type),
+                    statuses.isEmpty() ? builder.conjunction() : root.get("trangThai").in(statuses),
+                    types.isEmpty() ? builder.conjunction() : root.get("loaiBenhAn").in(types),
                     patientId == null ? builder.conjunction() : builder.equal(patient.get("maBenhNhan"), patientId),
                     keywordMatch);
         };
