@@ -166,6 +166,24 @@ public class UserService {
         return "patient".equalsIgnoreCase(roleName) || "benh_nhan".equalsIgnoreCase(roleName);
     }
 
+    @Transactional
+    public UserAdminResponse reassignStaff(Long id, Long branch, Long department, Long room) {
+        var current = getCurrentAccount();
+        if (current.getVaiTro() == null || !"admin".equalsIgnoreCase(current.getVaiTro().getTenVaiTro())) {
+            throw new com.cnw.medical_system.exception.ApiContractException("1009", 403, "Chỉ quản trị viên được điều chuyển nhân viên");
+        }
+        var target = taiKhoanRepository.findById(id).orElseThrow(() ->
+                new com.cnw.medical_system.exception.ResourceNotFoundException("Không tìm thấy tài khoản"));
+        if (target.getVaiTro() == null || isPatientRole(target.getVaiTro().getTenVaiTro())
+                || branch == null || branch <= 0 || department == null || department <= 0 || (room != null && room <= 0)) {
+            throw new com.cnw.medical_system.exception.ApiContractException("1004", 400, "Nhân viên hoặc đơn vị điều chuyển không hợp lệ");
+        }
+        staffOrganization.validate(branch, department, room);
+        staffOrganization.assign(id, branch, department, room);
+        staffOrganization.syncBranch(target.getNguoi().getMaNguoi(), branch);
+        return staffOrganization.hydrate(userMapper.toUserAdminResponse(target));
+    }
+
     // Api 12 : get_user_detail
     @Transactional(readOnly = true)
     public UserAdminResponse getUserDetail(Long id) {

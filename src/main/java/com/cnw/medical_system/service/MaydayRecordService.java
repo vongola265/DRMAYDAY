@@ -100,7 +100,7 @@ public class MaydayRecordService {
                 : "INSERT INTO benhanmaydayman (ma_ho_so) VALUES (?)", record.getMaHoSo());
         if (body.containsKey("answers")) answers.saveAnswers(record.getMaHoSo(), actor, body);
         if (doctor) notifications.recordEvent(patientId, record.getMaHoSo(), "Bệnh án đã được tiếp nhận");
-        return recordData(record);
+        return canRead(record, actor) ? recordData(record) : queueData(record);
     }
 
     @Transactional(readOnly = true)
@@ -109,6 +109,32 @@ public class MaydayRecordService {
                 .orElseThrow(() -> new MaydayApiException("9992", "Không tìm thấy hồ sơ bệnh án"));
         verifyAccess(record, actor);
         return recordData(record);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> queueDetail(Long id, TaiKhoan actor) {
+        var record = records.findById(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
+        if (canRead(record, actor)) return recordData(record);
+        if (auth.isAdmin(actor) || (auth.isStaff(actor) && unassigned(record))) return queueData(record);
+        throw denied();
+    }
+
+    @Transactional(readOnly = true)
+    public boolean canRead(Long id, TaiKhoan actor) {
+        return records.findById(id).filter(row -> !row.isDuLieuKiemThu() && canRead(row, actor)).isPresent();
+    }
+
+    private boolean unassigned(HoSoBenhAn record) {
+        return record.getBacSi() == null && "pending".equals(record.getTrangThai());
+    }
+
+    private Map<String, Object> queueData(HoSoBenhAn record) {
+        var data = recordData(record);
+        for (String field : List.of("chief_complaint", "examination", "diagnosis", "instructions", "follow_up_date", "template_id")) {
+            data.remove(field);
+        }
+        data.put("clinical_access", false);
+        return data;
     }
 
     @Transactional(readOnly = true)
@@ -142,7 +168,11 @@ public class MaydayRecordService {
             } else if (!search.isEmpty()) {
                 keywordMatch = builder.like(builder.lower(patient.get("nguoi").get("hoTen")), quoted, '!');
             }
-            return builder.and(builder.isFalse(root.get("duLieuKiemThu")),
+            var doctor = root.join("bacSi", jakarta.persistence.criteria.JoinType.LEFT).get("maNguoi");
+            var queue = builder.and(builder.isNull(doctor), builder.equal(root.get("trangThai"), "pending"));
+            var scope = auth.isAdmin(actor) ? builder.conjunction() : auth.isDoctor(actor)
+                    ? builder.or(queue, builder.equal(doctor, actor.getNguoi().getMaNguoi())) : queue;
+            return builder.and(scope, builder.isFalse(root.get("duLieuKiemThu")),
                     status == null ? builder.conjunction() : builder.equal(root.get("trangThai"), status),
                     type == null ? builder.conjunction() : builder.equal(root.get("loaiBenhAn"), type),
                     patientId == null ? builder.conjunction() : builder.equal(patient.get("maBenhNhan"), patientId),
@@ -150,7 +180,7 @@ public class MaydayRecordService {
         };
         var result = records.findAll(filters, PageRequest.of(page - 1, limit,
                 Sort.by(Sort.Direction.DESC, "thoiDiemTao", "maHoSo")));
-        return Map.of("items", result.getContent().stream().map(this::recordData).toList(),
+        return Map.of("items", result.getContent().stream().map(row -> canRead(row, actor) ? recordData(row) : queueData(row)).toList(),
                 "total", result.getTotalElements(), "total_records", result.getTotalElements(), "page", page, "limit", limit);
     }
 
@@ -159,14 +189,14 @@ public class MaydayRecordService {
         if (!patients.existsById(patientId)) throw error("9992", "Không tìm thấy bệnh nhân");
         if (!auth.isStaff(actor) && !actor.getNguoi().getMaNguoi().equals(patientId)) throw denied();
         return records.findByBenhNhan_MaBenhNhanAndDuLieuKiemThuFalseOrderByThoiDiemTaoDesc(patientId)
-                .stream().map(this::recordData).toList();
+                .stream().filter(row -> canRead(row, actor)).map(this::recordData).toList();
     }
 
     @Transactional
     public Map<String, Object> accept(Long id, TaiKhoan doctor) {
         if (!auth.isDoctor(doctor)) throw denied();
         var record = records.findForUpdate(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
-        if (!"pending".equals(record.getTrangThai())) {
+        if (!unassigned(record)) {
             throw error(closed(record) ? "1004" : "1010", "Hồ sơ không thể tiếp nhận");
         }
         record.setBacSi(doctor.getNguoi());
@@ -212,7 +242,7 @@ public class MaydayRecordService {
         }
         record.setTrangThai("cancelled");
         record.setThoiDiemHoanThanh(null);
-        return recordData(record);
+        return canRead(record, actor) ? recordData(record) : queueData(record);
     }
 
     @Transactional
@@ -269,9 +299,12 @@ public class MaydayRecordService {
 
     private void verifyAccess(HoSoBenhAn record, TaiKhoan actor) {
         if (record.isDuLieuKiemThu()) throw missing();
-        if (!auth.isStaff(actor) && !record.getBenhNhan().getMaBenhNhan().equals(actor.getNguoi().getMaNguoi())) {
-            throw denied();
-        }
+        if (!canRead(record, actor)) throw denied();
+    }
+
+    private boolean canRead(HoSoBenhAn record, TaiKhoan actor) {
+        return actor.getNguoi().getMaNguoi().equals(record.getBenhNhan().getMaBenhNhan())
+                || (auth.isDoctor(actor) && assigned(record, actor));
     }
 
     private boolean assigned(HoSoBenhAn record, TaiKhoan actor) {
@@ -279,7 +312,7 @@ public class MaydayRecordService {
     }
 
     private boolean closed(HoSoBenhAn record) {
-        return "completed".equals(record.getTrangThai()) || "cancelled".equals(record.getTrangThai());
+        return Set.of("completed", "cancelled", "done").contains(record.getTrangThai());
     }
 
     private Map<String, Object> recordData(HoSoBenhAn record) {

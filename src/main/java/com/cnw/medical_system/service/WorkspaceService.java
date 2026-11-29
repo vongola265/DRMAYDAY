@@ -37,31 +37,44 @@ public class WorkspaceService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> patients(String authorization, String keyword, int page) {
-        return patientRows(authorization, keyword, page, 200, 200);
+        return patientRows(authorization, keyword, page, 200, 200, null, null, null);
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> patientPage(String authorization, String keyword, int page, int size) {
+    public Map<String, Object> patientPage(String authorization, String keyword, int page, int size, String gender, Integer from, Integer to) {
         if (size < 1 || size > 100) throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Số bệnh nhân mỗi trang không hợp lệ");
-        var rows = patientRows(authorization, keyword, page, size, size + 1);
+        int year = java.time.Year.now().getValue();
+        if ((gender != null && !java.util.Set.of("male", "female", "other").contains(gender))
+                || (from != null && (from < 1900 || from > year))
+                || (to != null && (to < 1900 || to > year)) || (from != null && to != null && from > to)) {
+            throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Giới tính hoặc khoảng năm sinh không hợp lệ");
+        }
+        var rows = patientRows(authorization, keyword, page, size, size + 1, gender, from, to);
         return Map.of("items", rows.subList(0, Math.min(size, rows.size())), "has_next", rows.size() > size);
     }
 
-    private List<Map<String, Object>> patientRows(String authorization, String keyword, int page, int size, int fetch) {
+    private List<Map<String, Object>> patientRows(String authorization, String keyword, int page, int size, int fetch, String gender, Integer from, Integer to) {
         if (!auth.isStaff(auth.requireAccount(authorization))) throw denied();
         if (page < 1) throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Trang không hợp lệ");
         return jdbc.query("""
-                SELECT b.ma_benh_nhan AS id,n.ho_ten AS full_name,n.so_dien_thoai AS phone
+                SELECT b.ma_benh_nhan AS id,n.ho_ten AS full_name,n.so_dien_thoai AS phone, n.gioi_tinh AS gender, CAST(EXTRACT(YEAR FROM n.ngay_sinh) AS int) AS birth_year
                 FROM benhnhan b JOIN nguoi n ON n.ma_nguoi=b.ma_benh_nhan
                 WHERE (NOT b.du_lieu_kiem_thu OR EXISTS (
                     SELECT 1 FROM hosobenhan r WHERE r.ma_benh_nhan=b.ma_benh_nhan AND NOT r.du_lieu_kiem_thu
                 ))
                 AND (strpos(lower(n.ho_ten), lower(?)) > 0 OR strpos(n.so_dien_thoai, ?) > 0
                    OR lower('BN-' || b.ma_benh_nhan) = lower(?) OR CAST(b.ma_benh_nhan AS text) = ?)
+                AND (CAST(? AS text) IS NULL OR CASE lower(n.gioi_tinh)
+                   WHEN 'nam' THEN 'male' WHEN 'nữ' THEN 'female' WHEN 'nu' THEN 'female'
+                   WHEN 'khác' THEN 'other' WHEN 'khac' THEN 'other' WHEN 'kh' THEN 'other' ELSE lower(n.gioi_tinh) END = ?)
+                AND (CAST(? AS int) IS NULL OR EXTRACT(YEAR FROM n.ngay_sinh) >= ?)
+                AND (CAST(? AS int) IS NULL OR EXTRACT(YEAR FROM n.ngay_sinh) <= ?)
                 ORDER BY n.ho_ten,b.ma_benh_nhan LIMIT ? OFFSET ?
-                """, (row, index) -> Map.<String, Object>of("id", row.getLong("id"),
-                "full_name", row.getString("full_name"), "phone", row.getString("phone")),
-                keyword.strip(), keyword.strip(), keyword.strip(), keyword.strip(), fetch, (page - 1L) * size);
+                """, (row, index) -> {
+            var entry = new java.util.LinkedHashMap<String, Object>();
+            for (String key : java.util.List.of("id", "full_name", "phone", "gender", "birth_year")) entry.put(key, row.getObject(key));
+            return entry;
+        }, keyword.strip(), keyword.strip(), keyword.strip(), keyword.strip(), gender, gender, from, from, to, to, fetch, (page - 1L) * size);
     }
 
     @Transactional
@@ -99,6 +112,10 @@ public class WorkspaceService {
     public List<WorkspaceVisitResponse> visits(String authorization, long id) {
         requirePatientAccess(authorization, id);
         findPatient(id);
+        var actor = auth.requireAccount(authorization);
+        boolean owner = actor.getNguoi().getMaNguoi().equals(id);
+        if (!owner && !auth.isDoctor(actor)) return List.of();
+        long readerId = actor.getNguoi().getMaNguoi();
 
         // The older application persisted each session in phienkham. Java records a single
         // consultation on hosobenhan itself, so include it only when no session exists there.
@@ -110,19 +127,19 @@ public class WorkspaceService {
                            v.ngay_kham AS visit_date, v.loai_benh_an AS record_type, v.ma_bac_si AS doctor_id,
                            v.tom_tat_buoi_kham AS summary, v.dan_do AS instructions
                     FROM phienkham v JOIN hosobenhan r ON r.ma_ho_so=v.ma_ho_so
-                    WHERE r.ma_benh_nhan=? AND NOT r.du_lieu_kiem_thu
+                    WHERE r.ma_benh_nhan=? AND NOT r.du_lieu_kiem_thu AND (? OR r.ma_bac_si=?)
                     UNION ALL
                     SELECT NULL, r.ma_ho_so, 1, CAST(r.thoi_diem_tiep_nhan AS DATE), r.loai_benh_an, r.ma_bac_si,
                            NULL, r.huong_xu_tri
                     FROM hosobenhan r
-                    WHERE r.ma_benh_nhan=? AND NOT r.du_lieu_kiem_thu AND r.thoi_diem_tiep_nhan IS NOT NULL AND r.ma_bac_si IS NOT NULL
+                    WHERE r.ma_benh_nhan=? AND NOT r.du_lieu_kiem_thu AND (? OR r.ma_bac_si=?) AND r.thoi_diem_tiep_nhan IS NOT NULL AND r.ma_bac_si IS NOT NULL
                       AND NOT EXISTS (SELECT 1 FROM phienkham v WHERE v.ma_ho_so=r.ma_ho_so)
                 ) history JOIN nguoi doctor ON doctor.ma_nguoi=history.doctor_id
                 ORDER BY visit_date DESC, record_id DESC, visit_number DESC
                 """, (row, index) -> new WorkspaceVisitResponse(row.getObject("visit_id", Long.class),
                 row.getLong("record_id"), row.getInt("visit_number"), row.getObject("visit_date", LocalDate.class),
                 row.getString("record_type"), row.getLong("doctor_id"), row.getString("ho_ten"),
-                row.getString("summary"), row.getString("instructions")), id, id);
+                row.getString("summary"), row.getString("instructions")), id, owner, readerId, id, owner, readerId);
     }
 
     private void requirePatientAccess(String authorization, long id) {

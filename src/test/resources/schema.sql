@@ -243,3 +243,9 @@ WHERE NOT EXISTS (SELECT 1 FROM drmayday_templates WHERE code_template='1');
 CREATE TABLE IF NOT EXISTS benhanmaydaycap (
     ma_ho_so BIGINT PRIMARY KEY REFERENCES hosobenhan(ma_ho_so)
 );
+CREATE TABLE IF NOT EXISTS drmayday_endpoint_permissions (
+    method varchar(10) NOT NULL,
+    path_pattern varchar(250) NOT NULL,
+    permission_id bigint NOT NULL REFERENCES quyenhan(ma_quyen_han) ON DELETE CASCADE,
+    PRIMARY KEY (method, path_pattern)
+);

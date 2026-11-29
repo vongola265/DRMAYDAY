@@ -199,6 +199,9 @@ public class MedicalRecordService {
             recordType = "CHUA_PHAN_LOAI";
         }
 
+        if (!isDoctor(currentAccount) && !"pending".equals(initialStatus)) {
+            throw MedicalRecordException.forbidden("Hồ sơ do điều dưỡng tạo phải chờ bác sĩ tiếp nhận");
+        }
         String templateCode = cleanNullable(request.getTemplateCode());
         if (templateCode == null && sangLoc != null) {
             templateCode = sangLoc.getMaBieuMauDeXuat();
@@ -246,7 +249,7 @@ public class MedicalRecordService {
         }
 
         String recordType = normalizeRecordType(request.getRecordType());
-        String initialStatus = "in_progress";
+        String initialStatus = isDoctor(currentAccount) ? "in_progress" : "pending";
         if (request.getStatus() != null && !request.getStatus().isBlank()) {
             initialStatus = normalizeStatus(request.getStatus());
             if (!"pending".equals(initialStatus) && !"in_progress".equals(initialStatus)) {
@@ -264,7 +267,7 @@ public class MedicalRecordService {
 
         HoSoBenhAn hoSo = HoSoBenhAn.builder()
                 .benhNhan(benhNhan)
-                .bacSi(currentAccount.getNguoi())
+                .bacSi(isDoctor(currentAccount) ? currentAccount.getNguoi() : null)
                 .maPhongKham(request.getRoomId())
                 .loaiBenhAn(recordType)
                 .maBieuMau(templateCode)
@@ -321,6 +324,11 @@ public class MedicalRecordService {
             List<Predicate> predicates = new ArrayList<>();
             if (finalPatientId != null) {
                 predicates.add(cb.equal(root.get("benhNhan").get("maBenhNhan"), finalPatientId));
+            }
+            if (!isPatient(currentAccount)) {
+                predicates.add(isDoctor(currentAccount)
+                        ? cb.equal(root.join("bacSi", JoinType.LEFT).get("maNguoi"), currentAccount.getNguoi().getMaNguoi())
+                        : cb.disjunction());
             }
             if (doctorId != null) {
                 predicates.add(cb.equal(root.join("bacSi", JoinType.LEFT).get("maNguoi"), doctorId));
@@ -740,7 +748,11 @@ public class MedicalRecordService {
             );
         }
 
-        HoSoBenhAn hoSo = findRecordOrThrow(recordId);
+        HoSoBenhAn hoSo = hoSoBenhAnRepository.findForUpdate(recordId)
+                .orElseThrow(() -> MedicalRecordException.notFound("Không tìm thấy hồ sơ bệnh án"));
+        boolean accepting = "pending".equalsIgnoreCase(hoSo.getTrangThai()) && hoSo.getBacSi() == null
+                && "in_progress".equalsIgnoreCase(request.getStatus()) && isDoctor(currentAccount);
+        if (!accepting) verifyReadAccess(hoSo, currentAccount);
         String currentStatus = hoSo.getTrangThai().toLowerCase(Locale.ROOT);
         String nextStatus = normalizeStatus(request.getStatus());
 
@@ -847,6 +859,11 @@ public class MedicalRecordService {
         Specification<HoSoBenhAn> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(cb.equal(root.get("benhNhan").get("maBenhNhan"), targetPatientId));
+            if (!isPatient(currentAccount)) {
+                predicates.add(isDoctor(currentAccount)
+                        ? cb.equal(root.join("bacSi", JoinType.LEFT).get("maNguoi"), currentAccount.getNguoi().getMaNguoi())
+                        : cb.disjunction());
+            }
             if (normalizedType != null) {
                 predicates.add(cb.equal(cb.upper(root.get("loaiBenhAn")), normalizedType));
             }
@@ -874,7 +891,7 @@ public class MedicalRecordService {
                 })
                 .toList();
 
-        long totalVisits = hoSoBenhAnRepository.countByBenhNhan_MaBenhNhan(targetPatientId);
+        long totalVisits = historyPage.getTotalElements();
         long completedVisits = hoSoBenhAnRepository
                 .countByBenhNhan_MaBenhNhanAndTrangThaiIgnoreCase(targetPatientId, "done");
         long chronicVisits = hoSoBenhAnRepository
@@ -913,6 +930,10 @@ public class MedicalRecordService {
     private boolean isPatient(TaiKhoan account) {
         String role = roleName(account);
         return "benh_nhan".equals(role) || "patient".equals(role);
+    }
+
+    private boolean isDoctor(TaiKhoan account) {
+        return List.of("bac_si", "doctor").contains(roleName(account));
     }
 
     private boolean isMedicalStaff(TaiKhoan account) {
@@ -978,12 +999,10 @@ public class MedicalRecordService {
     }
 
     private void verifyReadAccess(HoSoBenhAn hoSo, TaiKhoan actor) {
-        if (isPatient(actor)) {
-            Long actorPersonId = actor.getNguoi().getMaNguoi();
-            if (hoSo.getBenhNhan() == null || !actorPersonId.equals(hoSo.getBenhNhan().getMaBenhNhan())) {
-                throw MedicalRecordException.forbidden("Bạn không có quyền truy cập hồ sơ bệnh án của người khác");
-            }
-        }
+        Long actorPersonId = actor.getNguoi().getMaNguoi();
+        boolean owner = isPatient(actor) && hoSo.getBenhNhan() != null && actorPersonId.equals(hoSo.getBenhNhan().getMaBenhNhan());
+        boolean assigned = isDoctor(actor) && hoSo.getBacSi() != null && actorPersonId.equals(hoSo.getBacSi().getMaNguoi());
+        if (!owner && !assigned) throw MedicalRecordException.forbidden("Bạn không có quyền truy cập hồ sơ bệnh án này");
     }
 
     private void assertRecordOpen(HoSoBenhAn hoSo) {

@@ -103,6 +103,12 @@ public class MasterDataController {
     }
     @DeleteMapping("/templates/{templateId}/sections/{sectionId}/questions/{questionId}") public ApiResponse<Map<String,Object>> deleteQuestion(@PathVariable String templateId,@PathVariable String sectionId,@PathVariable String questionId){service.deleteNested(templateId,sectionId,"questions",questionId);return ApiResponse.ok(Map.of());}
     @PostMapping("/templates/sections/{sectionId}/questions") public ApiResponse<JsonNode> createQuestionBySection(@PathVariable String sectionId,@RequestBody(required=false) ObjectNode body){requireBody(body);return ApiResponse.ok(service.createQuestion(sectionId,body));}
+    @org.springframework.web.bind.annotation.PatchMapping("/templates/{templateId}/sections/{sectionId}/questions/{questionId}/condition")
+    public ApiResponse<JsonNode> editCondition(@PathVariable String templateId, @PathVariable String sectionId,
+            @PathVariable String questionId, @RequestBody ObjectNode body) {
+        return ApiResponse.ok(service.updateCondition(templateId, sectionId, questionId, body));
+    }
+
     @PutMapping("/templates/questions/{id}") public ApiResponse<JsonNode> editQuestionById(@PathVariable String id,@RequestBody(required=false) ObjectNode body){requireBody(body);return ApiResponse.ok(service.updateQuestion(id,body));}
     @DeleteMapping("/templates/questions/{id}") public ApiResponse<Map<String,Object>> deleteQuestionById(@PathVariable String id){service.deleteQuestion(id);return ApiResponse.ok(Map.of());}
 

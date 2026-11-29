@@ -59,8 +59,7 @@ public class MaydayLesionPhotoService {
         ensureEditable(record);
         Long locationId = body.containsKey("location_id") ? requiredId(body, "location_id") : null;
         if (locationId != null && !lesions.getLocation(locationId).getEpisodeId().equals(episodeId)) throw invalid("location_id không thuộc episode_id");
-        var file = attachments.find(attachmentId, actor);
-        if (file.medicalRecordId() != null && !file.medicalRecordId().equals(String.valueOf(episode.getMedicalRecordId()))) throw new MaydayApiException("1009", "Tệp không thuộc hồ sơ bệnh án");
+        attachments.attachToRecord(attachmentId, episode.getMedicalRecordId(), actor);
         OffsetDateTime takenAt = body.containsKey("taken_at") ? time(body.get("taken_at")) : OffsetDateTime.now(ZoneOffset.UTC);
         Integer itch = score(body, "itch_score", 10); Integer pain = score(body, "pain_score", 10);
         Integer burn = score(body, "burn_score", 10); Integer hives = score(body, "hives_count", 500);

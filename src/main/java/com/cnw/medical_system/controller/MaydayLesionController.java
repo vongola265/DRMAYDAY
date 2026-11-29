@@ -61,7 +61,7 @@ public class MaydayLesionController {
         List<LesionEpisodeResponse> episodes = auth.isStaff(actor)
                 ? lesions.listEpisodes()
                 : lesions.listEpisodesForPatient(actor.getNguoi().getMaNguoi());
-        return apiResponseFactory.success(episodes.stream().map(this::episodeData).toList());
+        return apiResponseFactory.success(episodes.stream().filter(episode -> records.canRead(episode.getMedicalRecordId(), actor)).map(this::episodeData).toList());
     }
 
     @PostMapping("/lesion-episodes")
@@ -103,7 +103,7 @@ public class MaydayLesionController {
             long recordId = parsePositiveQueryId(medicalRecordId);
             episodes = episodes.stream().filter(episode -> episode.getMedicalRecordId() != null && episode.getMedicalRecordId() == recordId).toList();
         }
-        return apiResponseFactory.success(episodes.stream().map(this::episodeData).toList());
+        return apiResponseFactory.success(episodes.stream().filter(episode -> records.canRead(episode.getMedicalRecordId(), actor)).map(this::episodeData).toList());
     }
 
     @GetMapping("/lesion-episodes/record/{recordId}")
@@ -124,7 +124,7 @@ public class MaydayLesionController {
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         TaiKhoan actor = auth.requireAccount(authorization);
         LesionEpisodeResponse episode = lesions.getEpisode(parseId(id));
-        assertCanAccess(episode.getPatientId(), actor);
+        records.get(episode.getMedicalRecordId(), actor);
         return apiResponseFactory.success(episodeData(episode));
     }
 
@@ -195,7 +195,7 @@ public class MaydayLesionController {
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         TaiKhoan actor = auth.requireAccount(authorization);
         LesionEpisodeResponse episode = lesions.getEpisode(parseId(episodeId));
-        assertCanAccess(episode.getPatientId(), actor);
+        records.get(episode.getMedicalRecordId(), actor);
         List<MaydayLesionLocationResponse> data = lesions.listLocations(episode.getId()).stream().map(this::locationData).toList();
         return apiResponseFactory.success(data);
     }
@@ -207,7 +207,7 @@ public class MaydayLesionController {
         TaiKhoan actor = auth.requireAccount(authorization);
         LesionLocationResponse location = lesions.getLocation(parseId(locationId));
         LesionEpisodeResponse episode = lesions.getEpisode(location.getEpisodeId());
-        assertCanAccess(episode.getPatientId(), actor);
+        records.get(episode.getMedicalRecordId(), actor);
         return apiResponseFactory.success(lesionPhotos.list(location.getId(), actor));
     }
 

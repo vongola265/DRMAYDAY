@@ -219,7 +219,7 @@ public class MasterDataStore {
     }
     private ObjectNode editQuestion(ObjectNode template,ObjectNode section,String id,ObjectNode changes) {
         ObjectNode question=requireQuestion(section,id);
-        for(String k:List.of("question_text","type_question","order","is_required","placeholder","help_text","allow_image","show_if_answer","trigger_image_upload"))if(changes.has(k))question.set(k,changes.get(k).deepCopy());
+        for(String k:List.of("question_text","type_question","order","is_required","placeholder","help_text","allow_image","parent_question_id","show_if_answer","trigger_image_upload"))if(changes.has(k))question.set(k,changes.get(k).deepCopy());
         if (changes.has("type_question") && changes.path("options").isNull()) question.remove("options");
         if(changes.has("options")&&changes.path("options").isArray()){
             ArrayNode opts=(ArrayNode)changes.path("options"),saved=mapper.createArrayNode();

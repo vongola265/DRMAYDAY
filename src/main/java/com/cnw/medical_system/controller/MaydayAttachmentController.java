@@ -60,18 +60,24 @@ public class MaydayAttachmentController {
     public ResponseEntity<ApiResponse<List<MaydayAttachmentResponse>>> uploadMultiple(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestParam(value = "user_id", required = false) String userId,
+            @RequestParam(value = "medical_record_id", required = false) String recordId,
+            @RequestParam(value = "description", required = false) String description,
             @RequestParam(value = "images[]", required = false) List<MultipartFile> files) {
         TaiKhoan actor = auth.requireAccount(authorization);
-        if (userId == null || userId.isBlank()) throw new com.cnw.medical_system.service.MaydayApiException("1002", "Thiếu user_id");
-        if (!userId.matches("[0-9]+")) throw new com.cnw.medical_system.service.MaydayApiException("1003", "user_id sai định dạng");
-        if (!String.valueOf(actor.getNguoi().getMaNguoi()).equals(userId)) {
+        if ((recordId == null || recordId.isBlank()) && (userId == null || userId.isBlank())) throw new com.cnw.medical_system.service.MaydayApiException("1002", "Thiếu user_id");
+        if (userId != null && !userId.matches("[0-9]+")) throw new com.cnw.medical_system.service.MaydayApiException("1003", "user_id sai định dạng");
+        if (userId != null && !String.valueOf(actor.getNguoi().getMaNguoi()).equals(userId)) {
             throw new com.cnw.medical_system.service.MaydayApiException("1009", "Không thể tải tệp cho người dùng khác");
         }
         if (files == null || files.isEmpty()) throw new com.cnw.medical_system.service.MaydayApiException("1002", "Thiếu danh sách hình ảnh");
         if (files.size() > 10) throw new com.cnw.medical_system.service.MaydayApiException("1008", "Tối đa 10 hình ảnh mỗi lần tải");
-        java.util.ArrayList<MaydayAttachmentResponse> result = new java.util.ArrayList<>();
-        for (MultipartFile file : files) result.add(attachments.upload(actor, file, null, null, null, null, "image", null));
-        return apiResponseFactory.success(result);
+        return apiResponseFactory.success(attachments.uploadBatch(actor, files, recordId, description));
+    }
+
+    @GetMapping("/image-attachments/record/{id}")
+    public ResponseEntity<ApiResponse<List<MaydayAttachmentResponse>>> listForRecord(
+            @PathVariable String id, @RequestHeader("Authorization") String authorization) {
+        return apiResponseFactory.success(attachments.listForRecord(parseId(id), auth.requireAccount(authorization)));
     }
 
     @GetMapping("/image-attachments/user/{userId}")
@@ -79,7 +85,7 @@ public class MaydayAttachmentController {
             @PathVariable String userId,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         TaiKhoan actor = auth.requireAccount(authorization);
-        if (!userId.matches("[0-9]+")) throw new com.cnw.medical_system.service.MaydayApiException("1003", "user_id sai định dạng");
+        if (userId != null && !userId.matches("[0-9]+")) throw new com.cnw.medical_system.service.MaydayApiException("1003", "user_id sai định dạng");
         long id;
         try { id = Long.parseLong(userId); }
         catch (NumberFormatException exception) { throw new com.cnw.medical_system.service.MaydayApiException("1004", "user_id vượt giới hạn"); }

@@ -44,7 +44,7 @@ public class MaydayRecordController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> get(
             @PathVariable String id,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
-        return apiResponseFactory.success(records.get(parseId(id), auth.requireAccount(authorization)));
+        return apiResponseFactory.success(records.queueDetail(parseId(id), auth.requireAccount(authorization)));
     }
 
     @GetMapping("/classify-questions")

@@ -42,7 +42,7 @@ public class WorkspaceClinicalService {
                 SELECT d.ma_don_thuoc AS id, d.ngay_ke_don AS date, d.ghi_chu_dieu_tri AS notes,
                        d.ma_phien_kham AS visit_id,
                        c.ma_chi_tiet_don_thuoc AS item_id, coalesce(t.ten_thuoc,c.ten_thuoc_bo_sung,c.ma_thuoc) AS medicine,
-                       c.lieu_dung AS dosage, c.thoi_gian_dung AS duration
+                       c.lieu_dung AS dosage, c.tan_suat AS frequency, c.thoi_gian_dung AS duration
                 FROM donthuoc d LEFT JOIN chitietdonthuoc c ON c.ma_don_thuoc=d.ma_don_thuoc
                 LEFT JOIN thuoc t ON t.ma_thuoc=c.ma_thuoc
                 WHERE d.ma_ho_so=? ORDER BY d.ngay_ke_don DESC, id DESC, item_id
@@ -58,7 +58,7 @@ public class WorkspaceClinicalService {
                 @SuppressWarnings("unchecked")
                 var items = (List<Map<String, Object>>) order.get("items");
                 var item = new LinkedHashMap<String, Object>();
-                for (String key : List.of("item_id", "medicine", "dosage", "duration")) item.put(key, row.get(key));
+                for (String key : List.of("item_id", "medicine", "dosage", "frequency", "duration")) item.put(key, row.get(key));
                 items.add(item);
             }
         }
@@ -75,20 +75,46 @@ public class WorkspaceClinicalService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> labRequests(long id, TaiKhoan actor) {
         records.get(id, actor);
-        return jdbc.queryForList("""
-                SELECT id, test_name, notes, result_id, created_at
-                FROM drmayday_lab_requests WHERE record_id = ? ORDER BY id DESC
-                """, id);
+        var groups = new LinkedHashMap<Long, Map<String, Object>>();
+        for (var row : jdbc.queryForList("""
+                SELECT id, coalesce(group_id, id) AS request_id, test_name, notes, result_id, created_at
+                FROM drmayday_lab_requests WHERE record_id = ? ORDER BY request_id DESC, id
+                """, id)) {
+            long requestId = ((Number) row.get("request_id")).longValue();
+            var group = groups.computeIfAbsent(requestId, key -> {
+                var request = new LinkedHashMap<>(row);
+                request.put("test_items", new java.util.ArrayList<Map<String, Object>>());
+                return request;
+            });
+            @SuppressWarnings("unchecked")
+            var lines = (List<Map<String, Object>>) group.get("test_items");
+            var item = new LinkedHashMap<String, Object>();
+            for (String key : List.of("id", "test_name", "result_id")) item.put(key, row.get(key));
+            lines.add(item);
+        }
+        return List.copyOf(groups.values());
     }
 
     @Transactional
     public Map<String, Long> requestLab(long id, TaiKhoan actor, Map<String, Object> body) {
         var record = records.assignedOpenRecord(id, actor);
-        long requestId = jdbc.queryForObject("""
-                INSERT INTO drmayday_lab_requests (record_id, requested_by, test_name, notes)
-                VALUES (?, ?, ?, ?) RETURNING id
-                """, Long.class, id, actor.getNguoi().getMaNguoi(),
-                text(body, "test_name", 150, true), text(body, "notes", 1000, false));
+        Object raw = body.getOrDefault("test_items", List.of(body));
+        if (!(raw instanceof List<?> entries) || entries.isEmpty() || entries.size() > 30) {
+            throw invalid("Phiếu chỉ định cần từ 1 đến 30 hạng mục");
+        }
+        String notes = text(body, "notes", 1000, false);
+        var names = new java.util.HashSet<String>();
+        Long requestId = null;
+        for (Object entry : entries) {
+            if (!(entry instanceof Map<?, ?> item)) throw invalid("Hạng mục xét nghiệm không hợp lệ");
+            String name = text(item, "test_name", 150, true);
+            if (!names.add(name.toLowerCase(java.util.Locale.ROOT))) throw invalid("Tên hạng mục bị trùng");
+            long itemId = jdbc.queryForObject("""
+                    INSERT INTO drmayday_lab_requests (record_id, requested_by, test_name, notes, group_id)
+                    VALUES (?, ?, ?, ?, ?) RETURNING id
+                    """, Long.class, id, actor.getNguoi().getMaNguoi(), name, requestId == null ? notes : null, requestId);
+            if (requestId == null) requestId = itemId;
+        }
         notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id, "Có chỉ định xét nghiệm mới");
         return Map.of("id", requestId);
     }
@@ -107,10 +133,10 @@ public class WorkspaceClinicalService {
         for (Object item : items) {
             if (!(item instanceof Map<?, ?> line)) throw invalid("Dòng thuốc không hợp lệ");
             jdbc.update("""
-                    INSERT INTO chitietdonthuoc (ma_don_thuoc, ten_thuoc_bo_sung, lieu_dung, thoi_gian_dung)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO chitietdonthuoc (ma_don_thuoc, ten_thuoc_bo_sung, lieu_dung, tan_suat, thoi_gian_dung)
+                    VALUES (?, ?, ?, ?, ?)
                     """, orderId, text(line, "medicine", 255, true), text(line, "dosage", 100, true),
-                    text(line, "duration", 100, true));
+                    text(line, "frequency", 100, false), text(line, "duration", 100, true));
         }
         return Map.of("id", orderId);
     }

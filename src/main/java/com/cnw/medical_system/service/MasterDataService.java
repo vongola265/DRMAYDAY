@@ -79,6 +79,41 @@ public class MasterDataService {
     public void delete(String resource,String id) { detail(resource,id); if(resource.equals("departments"))store.clearRoomDepartment(id); store.delete(resource,id); }
     public JsonNode addNested(String templateId,String parent,String field,ObjectNode body) { JsonNode template=detail("templates",templateId);JsonNode section=parent==null?null:findSection(templateId,parent);if(parent!=null&&section==null)throw new ResourceNotFoundException("Không tìm thấy phần biểu mẫu");if(field.equals("sections"))validateSection(body,true);else{validateQuestion(body,true);validateParent(template,section,body);}if(store.isTemplateInUse(templateId))throw new ApiContractException("1010",409,"Biểu mẫu đang được sử dụng");return store.nestedCreate(templateId,parent,field,body); }
     public JsonNode updateNested(String templateId,String parent,String field,String id,ObjectNode body) { JsonNode template=detail("templates",templateId);JsonNode section=parent==null?null:findSection(templateId,parent);if(parent!=null&&section==null)throw new ResourceNotFoundException("Không tìm thấy phần biểu mẫu");if(body==null||body.isEmpty())throw contract("1002","Cần ít nhất một trường để cập nhật");if(field.equals("sections"))validateSection(body,false);else{JsonNode old=findQuestionNode(template,id);ObjectNode safe=questionChanges(body);ObjectNode merged=((ObjectNode)old).deepCopy();safe.fields().forEachRemaining(e->merged.set(e.getKey(),e.getValue()));validateQuestion(merged,true);validateParent(template,section,merged);body=safe;}if(store.isTemplateInUse(templateId))throw new ApiContractException("1010",409,"Biểu mẫu đang được sử dụng");return store.nestedUpdate(templateId,parent,field,id,body); }
+    @org.springframework.transaction.annotation.Transactional
+    public synchronized JsonNode updateCondition(String code, String sectionId, String id, ObjectNode body) {
+        JsonNode template = detail("templates", code);
+        JsonNode section = findSection(code, sectionId);
+        if (section == null) throw new ResourceNotFoundException("Không tìm thấy phần biểu mẫu");
+        findQuestionNode(template, id);
+        if (store.isTemplateInUse(code)) throw new ApiContractException("1010", 409, "Biểu mẫu đang được sử dụng");
+        if (!body.has("parent_question_id")) throw contract("1002", "Thiếu câu hỏi cha");
+        ObjectNode changes = mapper.createObjectNode();
+        JsonNode parentId = body.path("parent_question_id");
+        if (parentId.isNull()) {
+            changes.putNull("parent_question_id");
+            changes.putNull("show_if_answer");
+        } else {
+            if (!parentId.isTextual()) throw contract("1003", "Mã câu hỏi cha phải là chuỗi");
+            JsonNode parent = findQuestionNode(template, parentId.asText());
+            var seen = new java.util.HashSet<String>(List.of(id));
+            for (JsonNode cursor = parent; cursor != null; ) {
+                if (!seen.add(cursor.path("question_id").asText())) throw contract("1004", "Điều kiện tạo vòng lặp");
+                String next = cursor.path("parent_question_id").asText("");
+                cursor = next.isBlank() ? null : findQuestionNode(template, next);
+            }
+            var options = new java.util.HashSet<String>();
+            parent.path("options").forEach(option -> options.add(option.path("option_value").asText()));
+            JsonNode values = body.path("answers");
+            if (!values.isArray() || values.isEmpty() || values.size() > 50) throw contract("1004", "Chọn ít nhất một đáp án kích hoạt");
+            for (JsonNode answer : values) {
+                if (!answer.isTextual() || !options.contains(answer.asText())) throw contract("1004", "Đáp án không thuộc câu hỏi cha");
+            }
+            changes.set("parent_question_id", parentId);
+            changes.put("show_if_answer", values.toString());
+        }
+        return store.nestedUpdate(code, sectionId, "questions", id, changes);
+    }
+
     public void deleteNested(String templateId,String parent,String field,String id) { detail("templates",templateId); if(parent!=null&&findSection(templateId,parent)==null)throw new IllegalArgumentException("Không tìm thấy phần biểu mẫu"); store.nestedDelete(templateId,parent,field,id); }
     public JsonNode createQuestion(String sectionId,ObjectNode body) {JsonNode section=findSectionNode(sectionId),template=findTemplateForSection(sectionId);validateQuestion(body,true);validateParent(template,section,body);return store.createQuestion(sectionId,body); }
     public JsonNode updateSection(String id,ObjectNode body) { if(body==null||body.isEmpty())throw contract("1002","Cần ít nhất một trường để cập nhật");validateSection(body,false);return store.updateSection(id,body); }
@@ -126,7 +161,7 @@ public class MasterDataService {
         if(b.has("type_question")&&!types.contains(type))throw contract("1004","type_question không hợp lệ");
         if(b.has("order"))validOrder(b.path("order").asText());
         for(String flag:List.of("is_required","allow_image","trigger_image_upload"))if(b.has(flag)&&!List.of("0","1").contains(b.path(flag).asText()))throw contract("1004",flag+" không hợp lệ");
-        if(b.has("show_if_answer")){try{mapper.readTree(b.path("show_if_answer").asText());}catch(Exception e){throw contract("1004","show_if_answer phải là JSON hợp lệ");}}
+        if(b.hasNonNull("show_if_answer")){try{mapper.readTree(b.path("show_if_answer").asText());}catch(Exception e){throw contract("1004","show_if_answer phải là JSON hợp lệ");}}
         boolean choice=List.of("radio","checkbox","select").contains(type);
         if(b.has("options")){
             if(!b.path("options").isArray())throw contract("1003","options phải là mảng");

@@ -27,6 +27,9 @@ public class MaydayAttachmentService {
     private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
     private final JdbcTemplate jdbc;
     private final MaydayAuthService auth;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private MaydayRecordService records;
     private final Environment environment;
     private final MasterDataStore catalog;
 
@@ -48,11 +51,9 @@ public class MaydayAttachmentService {
         validateText(description, 255, "description");
         Long medicalRecordId = recordId == null || recordId.isBlank() ? null : parsePositiveId(recordId, "medical_record_id");
         if (medicalRecordId != null) {
-            List<Long> owners = jdbc.query("SELECT ma_benh_nhan FROM hosobenhan WHERE ma_ho_so = ?",
-                    (rs, row) -> rs.getLong(1), medicalRecordId);
-            if (owners.isEmpty()) throw new MaydayApiException("9992", "Không tìm thấy hồ sơ bệnh án");
-            if (!auth.isStaff(actor) && !owners.get(0).equals(actor.getNguoi().getMaNguoi())) {
-                throw new MaydayApiException("1009", "Không thể tải tệp cho hồ sơ bệnh án của người khác");
+            var record = records.get(medicalRecordId, actor);
+            if (java.util.Set.of("completed", "cancelled", "done").contains(record.get("status"))) {
+                throw new MaydayApiException("1010", "Hồ sơ đã đóng");
             }
         }
         Long parsedQuestionId = questionId == null || questionId.isBlank() ? null : parsePositiveId(questionId, "question_id");
@@ -97,24 +98,55 @@ public class MaydayAttachmentService {
         return find(id, actor);
     }
 
+    @Transactional
+    public List<MaydayAttachmentResponse> uploadBatch(TaiKhoan actor, List<MultipartFile> files,
+                                                       String recordId, String description) {
+        var result = new java.util.ArrayList<MaydayAttachmentResponse>();
+        for (var file : files) result.add(upload(actor, file, recordId, null,
+                recordId == null ? null : "clinical_record", description, "image", null));
+        return result;
+    }
+
+    public List<MaydayAttachmentResponse> listForRecord(Long id, TaiKhoan actor) {
+        records.get(id, actor);
+        return list("t.ma_ho_so", id, actor);
+    }
+
     public List<MaydayAttachmentResponse> listForUser(Long personId, TaiKhoan actor) {
         if (jdbc.queryForObject("SELECT count(*) FROM nguoi WHERE ma_nguoi = ?", Integer.class, personId) == 0) {
             throw new MaydayApiException("9992", "Không tìm thấy người dùng");
         }
-        if (!auth.isStaff(actor) && !personId.equals(actor.getNguoi().getMaNguoi())) {
+        if (!personId.equals(actor.getNguoi().getMaNguoi())) {
             throw new MaydayApiException("1009", "Không có quyền xem tệp của người dùng khác");
         }
+        return list("p.ma_nguoi", personId, actor);
+    }
+
+    private List<MaydayAttachmentResponse> list(String column, Long id, TaiKhoan actor) {
         return jdbc.query("""
                 SELECT ma_tep_dinh_kem, ma_ho_so, ma_cau_hoi, ten_tep_goc, dinh_dang_tep, loai_phuong_tien,
                        phan_loai_muc_dich, mo_ta_tep, duong_dan_url, t.thoi_diem_tao, p.ma_nguoi AS user_id
                 FROM tepdinhkem t JOIN taikhoan a ON a.ma_tai_khoan = t.ma_tai_khoan
                 JOIN nguoi p ON p.ma_nguoi = a.ma_nguoi
-                WHERE p.ma_nguoi = ? ORDER BY t.thoi_diem_tao DESC, t.ma_tep_dinh_kem DESC
-                """, (rs, row) -> mapAttachment(rs.getLong("ma_tep_dinh_kem"), rs.getObject("user_id"),
+                WHERE %s = ? ORDER BY t.thoi_diem_tao DESC, t.ma_tep_dinh_kem DESC
+                """.formatted(column), (rs, row) -> mapAttachment(rs.getLong("ma_tep_dinh_kem"), rs.getObject("user_id"),
                 rs.getObject("ma_ho_so"), longOrNull(rs.getObject("ma_cau_hoi")), rs.getString("ten_tep_goc"),
                 rs.getString("dinh_dang_tep"), rs.getString("loai_phuong_tien"),
                 rs.getString("phan_loai_muc_dich"), rs.getString("mo_ta_tep"), rs.getString("duong_dan_url"),
-                rs.getObject("thoi_diem_tao")), personId);
+                rs.getObject("thoi_diem_tao")), id).stream()
+                .filter(file -> file.medicalRecordId() == null || records.canRead(Long.valueOf(file.medicalRecordId()), actor))
+                .toList();
+    }
+
+    void attachToRecord(Long id, long recordId, TaiKhoan actor) {
+        var file = find(id, actor);
+        if (file.medicalRecordId() == null) {
+            jdbc.update("UPDATE tepdinhkem SET ma_ho_so=? WHERE ma_tep_dinh_kem=? AND ma_ho_so IS NULL", recordId, id);
+            file = find(id, actor);
+        }
+        if (!String.valueOf(recordId).equals(file.medicalRecordId())) {
+            throw new MaydayApiException("1009", "Tệp không thuộc hồ sơ bệnh án");
+        }
     }
 
     public AttachmentFile file(Long id, TaiKhoan actor) {
@@ -168,7 +200,9 @@ public class MaydayAttachmentService {
                 rs.getObject("thoi_diem_tao")), id);
         if (rows.isEmpty()) throw new MaydayApiException("9992", "Không tìm thấy tệp đính kèm");
         MaydayAttachmentResponse result = rows.get(0);
-        if (!auth.isStaff(actor) && !String.valueOf(actor.getNguoi().getMaNguoi()).equals(result.userId())) {
+        if (result.medicalRecordId() != null) {
+            records.get(Long.valueOf(result.medicalRecordId()), actor);
+        } else if (!String.valueOf(actor.getNguoi().getMaNguoi()).equals(result.userId())) {
             throw new MaydayApiException("1009", "Không có quyền truy cập tệp");
         }
         return result;

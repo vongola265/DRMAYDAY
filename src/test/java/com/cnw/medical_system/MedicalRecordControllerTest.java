@@ -196,7 +196,7 @@ class MedicalRecordControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("9996"));
 
-        // 12. API edit_status_medicalrecords: invalid jump pending -> done blocked; patient blocked; pending -> in_progress succeeds
+        // 12. Pending records can be accepted by a doctor. Other changes require assignment.
         mockMvc.perform(patch("/medical-records/{id}/status", recordId)
                         .header("Authorization", "Bearer " + patient1Token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -207,8 +207,8 @@ class MedicalRecordControllerTest {
                         .header("Authorization", "Bearer " + doctorToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"done\"}"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("1010"));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("1009"));
 
         mockMvc.perform(patch("/medical-records/{id}/status", recordId)
                         .header("Authorization", "Bearer " + doctorToken)

@@ -37,6 +37,13 @@ public class AdminUserController {
         return ApiResponse.success(userService.createUserByAdmin(request));
     }
 
+    public record Assignment(Long branchId, Long departmentId, Long roomId) {}
+
+    @PutMapping("/{id}/assignment")
+    public ApiResponse<UserAdminResponse> reassign(@PathVariable Long id, @RequestBody Assignment assignment) {
+        return ApiResponse.success(userService.reassignStaff(id, assignment.branchId(), assignment.departmentId(), assignment.roomId()));
+    }
+
     // get_list_users - Lấy danh sách người dùng
     @GetMapping
     public UserListResponse getListUsers(

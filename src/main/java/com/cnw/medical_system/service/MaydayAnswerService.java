@@ -79,8 +79,7 @@ public class MaydayAnswerService {
         long answerId=id(body.get("answer_id"),"answer_id"); long attachmentId=id(body.get("attachment_id"),"attachment_id");
         String option=null; Object raw=body.get("option_value"); if(raw!=null){if(!(raw instanceof String s))throw new MaydayApiException("1003","option_value sai kiểu dữ liệu");if(s.length()>100)throw new MaydayApiException("1004","option_value quá dài");option=s;}
         Map<String,Object> answer=answer(answerId,actor,true);
-        var file=attachments.find(attachmentId,actor);
-        if(file.userId()!=null&&!file.userId().equals(String.valueOf(answer.get("patient_id")))) throw new MaydayApiException("1009","Ảnh phải thuộc cùng bệnh nhân với câu trả lời");
+        attachments.attachToRecord(attachmentId, (Long) answer.get("record_id"), actor);
         Integer duplicate=jdbc.queryForObject("SELECT count(*) FROM mayday_answer_images WHERE answer_id=? AND attachment_id=?",Integer.class,answerId,attachmentId);
         if(duplicate!=null&&duplicate>0) throw new MaydayApiException("1010","Ảnh đã được gắn vào câu trả lời");
         Integer linkCount=jdbc.queryForObject("SELECT count(*) FROM mayday_answer_images WHERE answer_id=?",Integer.class,answerId);
@@ -124,18 +123,26 @@ public class MaydayAnswerService {
     }
 
     private Map<String,Object> record(Long id,TaiKhoan actor,boolean editable) {
-        List<Map<String,Object>> rows=jdbc.query("SELECT ma_ho_so,ma_benh_nhan,trang_thai,COALESCE(ma_bieu_mau,'') template_id FROM hosobenhan WHERE ma_ho_so=?",(rs,n)->Map.of("id",rs.getLong(1),"patient_id",rs.getLong(2),"status",rs.getString(3),"template_id",rs.getString(4)),id);
+        List<Map<String,Object>> rows=jdbc.query("SELECT ma_ho_so,ma_benh_nhan,trang_thai,COALESCE(ma_bieu_mau,'') template_id FROM hosobenhan WHERE ma_ho_so=? AND NOT du_lieu_kiem_thu",(rs,n)->Map.of("id",rs.getLong(1),"patient_id",rs.getLong(2),"status",rs.getString(3),"template_id",rs.getString(4)),id);
         if(rows.isEmpty())throw new MaydayApiException("9992","Không tìm thấy hồ sơ bệnh án"); Map<String,Object> r=rows.get(0);
-        if(!auth.isStaff(actor)&&!Long.valueOf(actor.getNguoi().getMaNguoi()).equals(r.get("patient_id")))throw new MaydayApiException("1009","Không có quyền truy cập hồ sơ");
-        if(editable&&("completed".equals(r.get("status"))||"cancelled".equals(r.get("status"))))throw new MaydayApiException("1010","Hồ sơ đã đóng"); return r;
+        requireAccess(id, r.get("patient_id"), actor);
+        if(editable&&java.util.Set.of("completed","cancelled","done").contains(r.get("status")))throw new MaydayApiException("1010","Hồ sơ đã đóng"); return r;
     }
     private Map<String,Object> answer(Long id,TaiKhoan actor,boolean editable) {
-        List<Map<String,Object>> rows=jdbc.query("SELECT a.answer_id,h.ma_benh_nhan patient_id,h.ma_ho_so,h.trang_thai FROM mayday_medical_record_answers a JOIN hosobenhan h ON h.ma_ho_so=a.medical_record_id WHERE a.answer_id=?",
+        List<Map<String,Object>> rows=jdbc.query("SELECT a.answer_id,h.ma_benh_nhan patient_id,h.ma_ho_so,h.trang_thai FROM mayday_medical_record_answers a JOIN hosobenhan h ON h.ma_ho_so=a.medical_record_id WHERE a.answer_id=? AND NOT h.du_lieu_kiem_thu",
                 (rs,n)->Map.of("answer_id",rs.getLong(1),"patient_id",rs.getLong(2),"record_id",rs.getLong(3),"status",rs.getString(4)),id);
         if(rows.isEmpty())throw new MaydayApiException("9992","Không tìm thấy câu trả lời");Map<String,Object> a=rows.get(0);
-        if(!auth.isStaff(actor)&&!Long.valueOf(actor.getNguoi().getMaNguoi()).equals(a.get("patient_id")))throw new MaydayApiException("1009","Không có quyền truy cập câu trả lời");
-        if(editable&&("completed".equals(a.get("status"))||"cancelled".equals(a.get("status"))))throw new MaydayApiException("1010","Hồ sơ đã đóng");return a;
+        requireAccess((Long) a.get("record_id"), a.get("patient_id"), actor);
+        if(editable&&java.util.Set.of("completed","cancelled","done").contains(a.get("status")))throw new MaydayApiException("1010","Hồ sơ đã đóng");return a;
     }
+    private void requireAccess(long recordId, Object patientId, TaiKhoan actor) {
+        Long personId = actor.getNguoi().getMaNguoi();
+        if (personId.equals(patientId)) return;
+        if (auth.isDoctor(actor) && Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM hosobenhan WHERE ma_ho_so=? AND ma_bac_si=?)", Boolean.class, recordId, personId))) return;
+        throw new MaydayApiException("1009", "Không có quyền truy cập hồ sơ");
+    }
+
     private MaydayAnswerImageResponse image(Long id) { List<MaydayAnswerImageResponse> rows=jdbc.query("SELECT answer_image_id,answer_id,attachment_id,option_value,created_at FROM mayday_answer_images WHERE answer_image_id=?",(rs,n)->image(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getString(4),rs.getObject(5)),id);if(rows.isEmpty())throw new MaydayApiException("9992","Không tìm thấy liên kết ảnh");return rows.get(0); }
     private MaydayAnswerImageResponse image(Object id,Object answer,Object attachment,String option,Object created){String x=String.valueOf(id);return new MaydayAnswerImageResponse(x,x,String.valueOf(answer),String.valueOf(attachment),option,String.valueOf(created));}
     private long id(Object v,String field){if(v==null)throw new MaydayApiException("1002","Thiếu trường bắt buộc: "+field);if(!(v instanceof String)&&!(v instanceof Number)||v instanceof Number n&&n.doubleValue()%1!=0)throw new MaydayApiException("1003",field+" sai kiểu dữ liệu");try{long x=Long.parseLong(String.valueOf(v));if(x<=0)throw new MaydayApiException("1004",field+" phải lớn hơn 0");return x;}catch(NumberFormatException e){throw new MaydayApiException("1003",field+" sai định dạng");}}

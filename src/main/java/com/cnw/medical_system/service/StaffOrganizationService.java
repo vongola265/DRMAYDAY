@@ -39,7 +39,16 @@ public class StaffOrganizationService {
         jdbc.update("""
                 INSERT INTO drmayday_staff_assignments (account_id,branch_id,department_id,room_id)
                 VALUES (?,?,?,?)
+                ON CONFLICT (account_id) DO UPDATE SET branch_id=EXCLUDED.branch_id,
+                    department_id=EXCLUDED.department_id, room_id=EXCLUDED.room_id
                 """, accountId, branchId, departmentId, roomId);
+    }
+
+    public void syncBranch(Long personId, Long branchId) {
+        jdbc.update("""
+                INSERT INTO nhanvien (ma_nhan_vien, ma_chi_nhanh) VALUES (?,?)
+                ON CONFLICT (ma_nhan_vien) DO UPDATE SET ma_chi_nhanh=EXCLUDED.ma_chi_nhanh
+                """, personId, branchId);
     }
 
     public UserAdminResponse hydrate(UserAdminResponse response) {
