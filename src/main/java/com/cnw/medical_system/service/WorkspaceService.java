@@ -44,7 +44,8 @@ public class WorkspaceService {
     public Map<String, Object> patientPage(String authorization, String keyword, int page, int size, String gender, Integer from, Integer to) {
         if (size < 1 || size > 100) throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Số bệnh nhân mỗi trang không hợp lệ");
         int year = java.time.Year.now().getValue();
-        if ((gender != null && !java.util.Set.of("male", "female", "other").contains(gender))
+        if ((gender != null && !java.util.Arrays.stream(gender.split(",", -1))
+                .allMatch(java.util.Set.of("male", "female", "other", "unknown")::contains))
                 || (from != null && (from < 1900 || from > year))
                 || (to != null && (to < 1900 || to > year)) || (from != null && to != null && from > to)) {
             throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Giới tính hoặc khoảng năm sinh không hợp lệ");
@@ -65,8 +66,10 @@ public class WorkspaceService {
                 AND (strpos(lower(n.ho_ten), lower(?)) > 0 OR strpos(n.so_dien_thoai, ?) > 0
                    OR lower('BN-' || b.ma_benh_nhan) = lower(?) OR CAST(b.ma_benh_nhan AS text) = ?)
                 AND (CAST(? AS text) IS NULL OR CASE lower(n.gioi_tinh)
-                   WHEN 'nam' THEN 'male' WHEN 'nữ' THEN 'female' WHEN 'nu' THEN 'female'
-                   WHEN 'khác' THEN 'other' WHEN 'khac' THEN 'other' WHEN 'kh' THEN 'other' ELSE lower(n.gioi_tinh) END = ?)
+                   WHEN 'nam' THEN 'male' WHEN 'male' THEN 'male'
+                   WHEN 'nữ' THEN 'female' WHEN 'nu' THEN 'female' WHEN 'female' THEN 'female'
+                   WHEN 'khác' THEN 'other' WHEN 'khac' THEN 'other' WHEN 'kh' THEN 'other'
+                   WHEN 'other' THEN 'other' ELSE 'unknown' END = ANY(string_to_array(?, ',')))
                 AND (CAST(? AS int) IS NULL OR EXTRACT(YEAR FROM n.ngay_sinh) >= ?)
                 AND (CAST(? AS int) IS NULL OR EXTRACT(YEAR FROM n.ngay_sinh) <= ?)
                 ORDER BY n.ho_ten,b.ma_benh_nhan LIMIT ? OFFSET ?
