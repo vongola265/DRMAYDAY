@@ -1,7 +1,7 @@
 package com.cnw.medical_system.security;
 
 import com.cnw.medical_system.controller.EndpointPermissionController;
-import com.cnw.medical_system.service.MaydayApiException;
+import com.cnw.medical_system.exception.ApiContractException;
 import com.cnw.medical_system.service.MaydayAuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -32,7 +32,7 @@ public class EndpointPermissionInterceptor implements HandlerInterceptor {
                 SELECT EXISTS(SELECT 1 FROM vaitroquyenhan
                     WHERE ma_vai_tro=? AND ma_quyen_han=?)
                 """, Boolean.class, actor.getVaiTro().getMaVaiTro(), rules.getFirst()));
-        if (!allowed) throw new MaydayApiException("1009", "Vai trò chưa được cấp quyền cho API này");
+        if (!allowed) throw new ApiContractException("1009", 403, "Vai trò chưa được cấp quyền cho API này");
         return true;
     }
 }

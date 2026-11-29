@@ -1,7 +1,7 @@
 package com.cnw.medical_system.controller;
 
 import com.cnw.medical_system.dto.response.ApiResponse;
-import com.cnw.medical_system.service.MaydayApiException;
+import com.cnw.medical_system.exception.ApiContractException;
 import com.cnw.medical_system.service.MaydayAuthService;
 import java.util.Comparator;
 import java.util.List;
@@ -41,7 +41,7 @@ public class EndpointPermissionController {
     public ApiResponse<Map<String, Object>> set(@RequestHeader("Authorization") String token, @RequestBody Rule rule) {
         requireAdmin(token);
         if (!endpoints().contains(new Endpoint(rule.method(), rule.path()))) {
-            throw new MaydayApiException("1004", "API không hợp lệ");
+            throw new ApiContractException("1004", 400, "API không hợp lệ");
         }
         if (rule.permissionId() == null) {
             jdbc.update("DELETE FROM drmayday_endpoint_permissions WHERE method=? AND path_pattern=?", rule.method(), rule.path());
@@ -51,13 +51,13 @@ public class EndpointPermissionController {
                     SELECT ?, ?, ma_quyen_han FROM quyenhan WHERE ma_quyen_han=?
                     ON CONFLICT (method, path_pattern) DO UPDATE SET permission_id=EXCLUDED.permission_id
                     """, rule.method(), rule.path(), rule.permissionId());
-            if (updated != 1) throw new MaydayApiException("9992", "Không tìm thấy quyền");
+            if (updated != 1) throw new ApiContractException("9992", 404, "Không tìm thấy quyền");
         }
         return ApiResponse.success(Map.of());
     }
 
     private void requireAdmin(String token) {
-        if (!auth.isAdmin(auth.requireAccount(token))) throw new MaydayApiException("1009", "Cần quyền quản trị");
+        if (!auth.isAdmin(auth.requireAccount(token))) throw new ApiContractException("1009", 403, "Cần quyền quản trị");
     }
 
     private List<Endpoint> endpoints() {
