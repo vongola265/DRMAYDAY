@@ -199,9 +199,6 @@ public class MedicalRecordService {
             recordType = "CHUA_PHAN_LOAI";
         }
 
-        if (!isDoctor(currentAccount) && !"pending".equals(initialStatus)) {
-            throw MedicalRecordException.forbidden("Hồ sơ do điều dưỡng tạo phải chờ bác sĩ tiếp nhận");
-        }
         String templateCode = cleanNullable(request.getTemplateCode());
         if (templateCode == null && sangLoc != null) {
             templateCode = sangLoc.getMaBieuMauDeXuat();
@@ -258,6 +255,9 @@ public class MedicalRecordService {
             }
         }
 
+        if (!isDoctor(currentAccount) && !"pending".equals(initialStatus)) {
+            throw MedicalRecordException.forbidden("Hồ sơ do điều dưỡng tạo phải chờ bác sĩ tiếp nhận");
+        }
         String templateCode = cleanNullable(request.getTemplateCode());
         if (templateCode == null && sangLoc != null) {
             templateCode = sangLoc.getMaBieuMauDeXuat();
