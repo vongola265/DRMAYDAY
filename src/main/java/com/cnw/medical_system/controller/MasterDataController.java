@@ -77,7 +77,7 @@ public class MasterDataController {
     @GetMapping({"/templates","/templates/all"}) public Map<String,Object> templates(@RequestParam(name="limit",required=false) String limit,@RequestParam(name="page",required=false) String page){
         int size=pageNumber(limit,100,1,100),number=pageNumber(page,1,1,Integer.MAX_VALUE);List<JsonNode> rows=new ArrayList<>();service.list("templates").forEach(rows::add);int start=Math.min(rows.size(),(number-1)*size);List<JsonNode> pageRows=rows.subList(start,Math.min(rows.size(),start+size));return listResponse(pageRows,rows.size());
     }
-    @GetMapping("/templates/{id}") public ApiResponse<JsonNode> template(@PathVariable String id){validateTemplatePath(id);return ApiResponse.ok(service.detail("templates",id));}
+    @GetMapping("/templates/{id}") public ApiResponse<JsonNode> template(@PathVariable String id){validateTemplatePath(id);return ApiResponse.ok(service.templateDetail(id));}
     @PostMapping("/templates") public ApiResponse<JsonNode> createTemplate(@RequestBody(required=false) ObjectNode body){
         requireBody(body);String code=requiredString(body,"code_template"),name=requiredString(body,"name");validateTemplateCode(code);validateName(name,100,"Tên biểu mẫu");if(body.has("description"))optionalText(body,"description",500);if(body.has("version")){String version=typedString(body,"version");if(!version.matches("\\d+(\\.\\d+){0,2}"))throw error("1004",400,"version không hợp lệ");}if(body.has("is_active")){String active=typedString(body,"is_active");if(!active.equals("0")&&!active.equals("1"))throw error("1004",400,"is_active không hợp lệ");}
         return ApiResponse.ok(service.create("templates",body));
@@ -94,6 +94,13 @@ public class MasterDataController {
     @DeleteMapping("/templates/sections/{id}") public ApiResponse<Map<String,Object>> deleteSectionById(@PathVariable String id){service.deleteSection(id);return ApiResponse.ok(Map.of());}
     @PostMapping("/templates/{templateId}/sections/{sectionId}/questions") public ApiResponse<JsonNode> addQuestion(@PathVariable String templateId,@PathVariable String sectionId,@RequestBody(required=false) ObjectNode body){requireBody(body);return ApiResponse.ok(service.addNested(templateId,sectionId,"questions",body));}
     @PutMapping("/templates/{templateId}/sections/{sectionId}/questions/{questionId}") public ApiResponse<JsonNode> editQuestion(@PathVariable String templateId,@PathVariable String sectionId,@PathVariable String questionId,@RequestBody(required=false) ObjectNode body){requireBody(body);return ApiResponse.ok(service.updateNested(templateId,sectionId,"questions",questionId,body));}
+    @PatchMapping("/templates/{templateId}/sections/{sectionId}/questions/{questionId}/type")
+    public ApiResponse<JsonNode> changeQuestionType(@PathVariable String templateId,
+            @PathVariable String sectionId, @PathVariable String questionId,
+            @RequestBody(required=false) ObjectNode body) {
+        requireBody(body);
+        return ApiResponse.ok(service.changeQuestionType(templateId, sectionId, questionId, body));
+    }
     @DeleteMapping("/templates/{templateId}/sections/{sectionId}/questions/{questionId}") public ApiResponse<Map<String,Object>> deleteQuestion(@PathVariable String templateId,@PathVariable String sectionId,@PathVariable String questionId){service.deleteNested(templateId,sectionId,"questions",questionId);return ApiResponse.ok(Map.of());}
     @PostMapping("/templates/sections/{sectionId}/questions") public ApiResponse<JsonNode> createQuestionBySection(@PathVariable String sectionId,@RequestBody(required=false) ObjectNode body){requireBody(body);return ApiResponse.ok(service.createQuestion(sectionId,body));}
     @PutMapping("/templates/questions/{id}") public ApiResponse<JsonNode> editQuestionById(@PathVariable String id,@RequestBody(required=false) ObjectNode body){requireBody(body);return ApiResponse.ok(service.updateQuestion(id,body));}

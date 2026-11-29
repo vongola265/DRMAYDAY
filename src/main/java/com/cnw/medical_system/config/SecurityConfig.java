@@ -51,6 +51,7 @@ public class SecurityConfig {
                                                                                                // Swagger
                                                 .requestMatchers(HttpMethod.POST, "/branches/**", "/departments/**", "/rooms/**", "/templates/**").hasAnyRole("admin", "director")
                                                 .requestMatchers(HttpMethod.PUT, "/branches/**", "/departments/**", "/rooms/**", "/templates/**").hasAnyRole("admin", "director")
+                                                .requestMatchers(HttpMethod.PATCH, "/templates/**").hasAnyRole("admin", "director")
                                                 .requestMatchers(HttpMethod.DELETE, "/branches/**", "/departments/**", "/rooms/**", "/templates/**").hasAnyRole("admin", "director")
                                                 .anyRequest().authenticated() // Bắt buộc phải có Token cho tất cả API
                                                                               // còn lại

@@ -150,6 +150,10 @@ public class MasterDataStore {
         throw new ResourceNotFoundException("Không tìm thấy phần biểu mẫu");
     }
 
+    public ObjectNode questionForTypeChange(String templateId, String sectionId, String questionId) {
+        return requireQuestion(requireSection(requireTemplate(templateId), sectionId), questionId).deepCopy();
+    }
+
     @Transactional
     public synchronized ObjectNode nestedUpdate(String templateId, String parentId, String field, String id, ObjectNode changes) {
         ObjectNode template = requireTemplate(templateId);
@@ -215,7 +219,8 @@ public class MasterDataStore {
     }
     private ObjectNode editQuestion(ObjectNode template,ObjectNode section,String id,ObjectNode changes) {
         ObjectNode question=requireQuestion(section,id);
-        for(String k:List.of("question_text","order","is_required","placeholder","help_text","allow_image","show_if_answer","trigger_image_upload"))if(changes.has(k))question.set(k,changes.get(k).deepCopy());
+        for(String k:List.of("question_text","type_question","order","is_required","placeholder","help_text","allow_image","show_if_answer","trigger_image_upload"))if(changes.has(k))question.set(k,changes.get(k).deepCopy());
+        if (changes.has("type_question") && changes.path("options").isNull()) question.remove("options");
         if(changes.has("options")&&changes.path("options").isArray()){
             ArrayNode opts=(ArrayNode)changes.path("options"),saved=mapper.createArrayNode();
             for(JsonNode candidate:opts){ObjectNode option=((ObjectNode)candidate).deepCopy();if(option.hasNonNull("id")){JsonNode old=null;for(JsonNode current:array(question,"options"))if(option.path("id").asText().equals(current.path("id").asText())){old=current;break;}if(old==null)throw new ResourceNotFoundException("Không tìm thấy lựa chọn");}else option.put("id",nextNestedId());saved.add(option);}

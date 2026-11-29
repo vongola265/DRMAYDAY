@@ -121,16 +121,33 @@ public class MaydayRecordService {
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> list(TaiKhoan actor, int page, int limit, String status, Long patientId) {
+    public Map<String, Object> list(TaiKhoan actor, int page, int limit, String status, Long patientId,
+            String type, String keyword) {
         if (!auth.isStaff(actor)) throw denied();
         if (page < 1 || limit < 1 || limit > 100 || (patientId != null && patientId < 1)
-                || (status != null && !STATES.contains(status))) {
+                || (status != null && !STATES.contains(status))
+                || (type != null && !Set.of("CAP", "MAN").contains(type))
+                || (keyword != null && keyword.length() > 100)) {
             throw error("1004", "Tham số bộ lọc không hợp lệ");
         }
-        Specification<HoSoBenhAn> filters = (root, query, builder) -> builder.and(
-                builder.isFalse(root.get("duLieuKiemThu")),
-                status == null ? builder.conjunction() : builder.equal(root.get("trangThai"), status),
-                patientId == null ? builder.conjunction() : builder.equal(root.get("benhNhan").get("maBenhNhan"), patientId));
+        String search = keyword == null ? "" : keyword.strip().toLowerCase(java.util.Locale.ROOT);
+        String quoted = "%" + search.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        Long recordNumber = search.matches("(?:ba-)?[0-9]{1,18}")
+                ? Long.valueOf(search.replaceFirst("^ba-", "")) : null;
+        Specification<HoSoBenhAn> filters = (root, query, builder) -> {
+            var patient = root.get("benhNhan");
+            var keywordMatch = builder.conjunction();
+            if (recordNumber != null) {
+                keywordMatch = builder.equal(root.get("maHoSo"), recordNumber);
+            } else if (!search.isEmpty()) {
+                keywordMatch = builder.like(builder.lower(patient.get("nguoi").get("hoTen")), quoted, '!');
+            }
+            return builder.and(builder.isFalse(root.get("duLieuKiemThu")),
+                    status == null ? builder.conjunction() : builder.equal(root.get("trangThai"), status),
+                    type == null ? builder.conjunction() : builder.equal(root.get("loaiBenhAn"), type),
+                    patientId == null ? builder.conjunction() : builder.equal(patient.get("maBenhNhan"), patientId),
+                    keywordMatch);
+        };
         var result = records.findAll(filters, PageRequest.of(page - 1, limit,
                 Sort.by(Sort.Direction.DESC, "thoiDiemTao", "maHoSo")));
         return Map.of("items", result.getContent().stream().map(this::recordData).toList(),

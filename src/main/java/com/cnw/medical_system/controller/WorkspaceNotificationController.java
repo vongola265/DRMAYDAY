@@ -16,8 +16,8 @@ public class WorkspaceNotificationController {
 
     @GetMapping
     public ApiResponse<Map<String, Object>> list(@RequestHeader("Authorization") String token,
-            @RequestParam(defaultValue = "1") int page) {
-        return ApiResponse.success(notifications.list(person(token), page));
+            @RequestParam(defaultValue = "1") int page, @RequestParam(name = "unread", defaultValue = "false") boolean unread) {
+        return ApiResponse.success(notifications.list(person(token), page, unread));
     }
 
     @PatchMapping("/{id}/read")

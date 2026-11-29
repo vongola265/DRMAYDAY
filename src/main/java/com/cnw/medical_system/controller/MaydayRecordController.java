@@ -63,14 +63,16 @@ public class MaydayRecordController {
             @RequestParam(defaultValue = "1") String page,
             @RequestParam(defaultValue = "20") String limit,
             @RequestParam(required = false) String status,
-            @RequestParam(name = "patient_id", required = false) String patient) {
+            @RequestParam(name = "patient_id", required = false) String patient,
+            @RequestParam(name = "record_type", required = false) String type,
+            @RequestParam(required = false) String keyword) {
         long pageNumber = parseId(page);
         long limitNumber = parseId(limit);
         if (pageNumber > Integer.MAX_VALUE || limitNumber > 100) {
             throw new com.cnw.medical_system.service.MaydayApiException("1004", "Phân trang không hợp lệ");
         }
         return apiResponseFactory.success(records.list(auth.requireAccount(authorization),
-                (int) pageNumber, (int) limitNumber, status, patient == null ? null : parseId(patient)));
+                (int) pageNumber, (int) limitNumber, status, patient == null ? null : parseId(patient), type, keyword));
     }
 
     @GetMapping("/{id}/summary")

@@ -17,12 +17,12 @@ public class WorkspaceNotificationService {
                 """, recipient, record, title);
     }
 
-    public Map<String, Object> list(long recipient, int page) {
+    public Map<String, Object> list(long recipient, int page, boolean unreadOnly) {
         int safePage = Math.max(1, Math.min(page, 100000));
         List<Map<String, Object>> items = jdbc.queryForList("""
                 SELECT id, record_id, title, created_at, read_at
-                FROM drmayday_notifications WHERE person_id = ? ORDER BY id DESC LIMIT 21 OFFSET ?
-                """, recipient, (safePage - 1) * 20);
+                FROM drmayday_notifications WHERE person_id = ? AND (NOT ? OR read_at IS NULL) ORDER BY id DESC LIMIT 21 OFFSET ?
+                """, recipient, unreadOnly, (safePage - 1) * 20);
         int unread = jdbc.queryForObject("""
                 SELECT count(*) FROM drmayday_notifications WHERE person_id = ? AND read_at IS NULL
                 """, Integer.class, recipient);

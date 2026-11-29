@@ -54,6 +54,26 @@ public class MasterDataService {
 
     public JsonNode list(String resource) { return store.list(resource); }
     public JsonNode detail(String resource,String id) { JsonNode n=store.find(resource,id); if(n==null)throw new ResourceNotFoundException("Không tìm thấy dữ liệu"); return n; }
+    public ObjectNode templateDetail(String id) {
+        ObjectNode template = detail("templates", id).deepCopy();
+        template.put("in_use", store.isTemplateInUse(template.path("code_template").asText()));
+        return template;
+    }
+
+    public JsonNode changeQuestionType(String templateId, String sectionId, String questionId, ObjectNode body) {
+        ObjectNode current = store.questionForTypeChange(templateId, sectionId, questionId);
+        if (!body.hasNonNull("type_question")) throw contract("1002", "Cần chọn kiểu câu hỏi");
+        ObjectNode changes = questionChanges(body);
+        changes.set("type_question", body.get("type_question"));
+        ObjectNode updated = current.deepCopy();
+        if (!List.of("select", "radio", "checkbox").contains(body.path("type_question").asText())) {
+            updated.remove("options");
+        }
+        updated.setAll(changes);
+        validateQuestion(updated, true);
+        if (!updated.has("options")) changes.putNull("options");
+        return store.nestedUpdate(templateId, sectionId, "questions", questionId, changes);
+    }
     public JsonNode create(String resource,ObjectNode body) { validateCatalog(resource,body,null); if(resource.equals("departments")) { long branchId=body.path("branch_id").asLong(); branch(branchId); if(store.departmentNameExists(body.path("name").asText().trim(),branchId))throw new ApiContractException("9996",409,"Tên ban đã tồn tại trong chi nhánh"); } return store.create(resource,body); }
     public JsonNode update(String resource,String id,ObjectNode body) { JsonNode current=detail(resource,id); validateCatalog(resource,body,id); if(resource.equals("departments")) { long branchId=body.has("branch_id")?body.path("branch_id").asLong():current.path("branch_id").asLong(); branch(branchId); String name=body.has("name")?body.path("name").asText():current.path("name").asText(); if(store.departmentNameExists(name.trim(),branchId,Long.parseLong(id)))throw new ApiContractException("9996",409,"Tên ban đã tồn tại trong chi nhánh"); } return store.update(resource,id,body); }
     public void delete(String resource,String id) { detail(resource,id); if(resource.equals("departments"))store.clearRoomDepartment(id); store.delete(resource,id); }
