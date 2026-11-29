@@ -67,8 +67,8 @@ CREATE INDEX IF NOT EXISTS drmayday_notifications_person_idx ON drmayday_notific
 ALTER TABLE nguoi ADD COLUMN IF NOT EXISTS noi_lam_viec varchar(255);
 ALTER TABLE IF EXISTS chitietdonthuoc ADD COLUMN IF NOT EXISTS tan_suat varchar(100);
 ALTER TABLE drmayday_lab_requests ADD COLUMN IF NOT EXISTS group_id bigint REFERENCES drmayday_lab_requests(id) ON DELETE CASCADE;
-ALTER TABLE phienkham ADD COLUMN IF NOT EXISTS ly_do_kham text, ADD COLUMN IF NOT EXISTS chan_doan text;
-ALTER TABLE drmayday_lab_requests ADD COLUMN IF NOT EXISTS visit_id bigint REFERENCES phienkham(ma_phien_kham) ON DELETE SET NULL;
+ALTER TABLE IF EXISTS phienkham ADD COLUMN IF NOT EXISTS ly_do_kham text, ADD COLUMN IF NOT EXISTS chan_doan text;
+ALTER TABLE drmayday_lab_requests ADD COLUMN IF NOT EXISTS visit_id bigint;
 
 CREATE TABLE IF NOT EXISTS drmayday_endpoint_permissions (
     method varchar(10) NOT NULL,

@@ -223,10 +223,6 @@ public class MaydayRecordService {
         if (!assigned(record, actor)) throw denied();
         record.setTrangThai(status);
         record.setHuongXuTri((String) instructions);
-        var visit = latestVisit(id);
-        if (visit != null && visit.doctorId().equals(actor.getNguoi().getMaNguoi())) {
-            jdbc.update("UPDATE phienkham SET dan_do=? WHERE ma_phien_kham=?", instructions, visit.id());
-        }
         record.setThoiDiemHoanThanh("completed".equals(status) ? LocalDateTime.now() : null);
         notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id,
                 "completed".equals(status) ? "Bệnh án đã hoàn tất" : "Bệnh án đã được hủy");
