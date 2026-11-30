@@ -16,6 +16,7 @@ public interface UserMapper {
     // MapStruct tự động copy mọi trường khác null từ request ->
     @Mapping(target = "gioiTinh", ignore = true) // tự chuẩn hóa Nam/nữ
     @Mapping(target = "ngaySinh", ignore = true) // tự xử lý ngaySinh/namSinh
+    @Mapping(target = "noiLamViec", ignore = true)
     void updateNguoi(@MappingTarget Nguoi nguoi, UpdateProfileRequest request);
 
     @Mapping(target = "ngheNghiep", ignore = true) // tự chuẩn hóa 5 nghề DB
@@ -32,6 +33,7 @@ public interface UserMapper {
                 .diaChiSoNhaThonPho(nguoi != null ? nguoi.getDiaChiSoNhaThonPho() : null)
                 .diaChiXaPhuong(nguoi != null ? nguoi.getDiaChiXaPhuong() : null)
                 .diaChiTinhTp(nguoi != null ? nguoi.getDiaChiTinhTp() : null)
+                .workPlace(nguoi != null ? nguoi.getNoiLamViec() : null)
                 .maVaiTro(taiKhoan.getVaiTro() != null ? taiKhoan.getVaiTro().getMaVaiTro() : null)
                 .tenVaiTro(taiKhoan.getVaiTro() != null ? taiKhoan.getVaiTro().getTenVaiTro() : null)
                 .trangThaiHoatDong(taiKhoan.getTrangThaiHoatDong()).thoiDiemTao(taiKhoan.getThoiDiemTao())
@@ -67,6 +69,7 @@ public interface UserMapper {
             return "male";
         if ("Nu".equals(dbGender))
             return "female";
+        if ("Kh".equals(dbGender)) return "other";
         return dbGender;
     }
 }

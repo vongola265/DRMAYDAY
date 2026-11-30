@@ -3,6 +3,7 @@ package com.cnw.medical_system.dto.request;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -18,11 +19,12 @@ import lombok.experimental.FieldDefaults;
 @FieldDefaults(level = AccessLevel.PRIVATE)
 public class ResetPasswordRequest {
     @NotBlank(message = "Số điện thoại không được để trống")
+    @Pattern(regexp = "^0[35789][0-9]{8}$")
     @JsonProperty("phone")
     String soDienThoai;
 
     @NotBlank(message = "Mã OTP không được để trống")
-    @Size(min = 6, max = 6, message = "Mã OTP phải có đúng 6 chữ số")
+    @Pattern(regexp = "[0-9]{6}", message = "Mã OTP phải có đúng 6 chữ số")
     @JsonProperty("otp")
     String maOtp;
 

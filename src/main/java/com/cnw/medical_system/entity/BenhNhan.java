@@ -40,7 +40,7 @@ public class BenhNhan {
     @Column(name = "ma_his", unique = true, length = 50)
     String maHis;
 
-    @Column(name = "nghe_nghiep", length = 40)
+    @Column(name = "nghe_nghiep", length = 255)
     String ngheNghiep;
 
     @Column(name = "dan_toc", length = 50)
@@ -54,6 +54,9 @@ public class BenhNhan {
 
     @Column(name = "nguoi_nha_ho_ten_dia_chi", columnDefinition = "TEXT")
     String nguoiNhaHoTenDiaChi;
+
+    @Column(name = "nguoi_nha_dia_chi", length = 255)
+    String nguoiNhaDiaChi;
 
     @Column(name = "nguoi_nha_so_dien_thoai", length = 10)
     String nguoiNhaSoDienThoai;

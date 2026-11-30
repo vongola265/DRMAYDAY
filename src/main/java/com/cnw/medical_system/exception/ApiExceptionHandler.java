@@ -39,7 +39,8 @@ public class ApiExceptionHandler {
         if (path.toLowerCase(Locale.ROOT).contains("%20") || path.chars().anyMatch(Character::isWhitespace)) {
             return ResponseEntity.badRequest().body(new ApiResponse<>("1004", "Đường dẫn không hợp lệ", null));
         }
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ApiResponse<>("9992", "Không tìm thấy dữ liệu", null));
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ApiResponse<>("9992", "Không tìm thấy dữ liệu", null));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -51,11 +52,18 @@ public class ApiExceptionHandler {
         Throwable cause = e.getCause();
         while (cause != null) {
             if (cause instanceof java.time.format.DateTimeParseException) {
-                return ResponseEntity.badRequest().body(new ApiResponse<>("1004", "Định dạng ngày tháng không hợp lệ", null));
+                return ResponseEntity.badRequest()
+                        .body(new ApiResponse<>("1004", "Định dạng ngày tháng không hợp lệ", null));
             }
             cause = cause.getCause();
         }
         return ResponseEntity.badRequest().body(new ApiResponse<>("1003", "JSON hoặc kiểu dữ liệu không hợp lệ", null));
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> oversizedUpload() {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(new ApiResponse<>("1006", "Tệp vượt quá giới hạn cho phép", null));
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
@@ -76,20 +84,25 @@ public class ApiExceptionHandler {
         if (errors.isEmpty()) {
             return ResponseEntity.badRequest().body(new ApiResponse<>("1004", "Dữ liệu không hợp lệ", null));
         }
-        // Nếu giá trị gửi lên là null hoặc "" (rỗng) và vi phạm NotBlank/NotNull/NotEmpty -> 1002
-        // Nếu giá trị là khoảng trắng "   " -> 1004
+        // Nếu giá trị gửi lên là null hoặc "" (rỗng) và vi phạm
+        // NotBlank/NotNull/NotEmpty -> 1002
+        // Nếu giá trị là khoảng trắng " " -> 1004
         FieldError missingError = errors.stream()
                 .filter(err -> err.getCode() != null && MISSING_CODES.contains(err.getCode()))
                 .filter(err -> err.getRejectedValue() == null || "".equals(err.getRejectedValue()))
                 .findFirst()
                 .orElse(null);
         if (missingError != null) {
+            if (missingError.getField().contains("[")) {
+                return ResponseEntity.badRequest().body(new ApiResponse<>("1003", "Phần tử không được null", null));
+            }
             String message = missingError.getDefaultMessage() != null ? missingError.getDefaultMessage()
                     : missingError.getField() + " không được để trống";
             return ResponseEntity.badRequest().body(new ApiResponse<>("1002", message, null));
         }
         FieldError error = errors.get(0);
-        String message = error.getDefaultMessage() != null ? error.getDefaultMessage() : error.getField() + " không hợp lệ";
+        String message = error.getDefaultMessage() != null ? error.getDefaultMessage()
+                : error.getField() + " không hợp lệ";
         return ResponseEntity.badRequest().body(new ApiResponse<>("1004", message, null));
     }
 

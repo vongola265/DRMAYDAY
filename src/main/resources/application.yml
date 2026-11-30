@@ -8,10 +8,14 @@ spring:
   application:
     name: medical-system
   
+  servlet:
+    multipart:
+      max-file-size: 11MB
+      max-request-size: 25MB
   datasource:
-    url: jdbc:postgresql://localhost:5432/postgres
-    username: postgres
-    password: 123456
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://127.0.0.1:5432/drmayday}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
     driver-class-name: org.postgresql.Driver
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect

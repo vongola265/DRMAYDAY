@@ -83,6 +83,11 @@ public class UpdateProfileRequest {
     @JsonAlias({ "next_of_kin_phone", "nguoiNhaSoDienThoai" })
     String nguoiNhaSoDienThoai;
 
+    @Size(max = 255, message = "Nơi làm việc tối đa 255 ký tự")
+    @JsonProperty("work_place")
+    @JsonAlias("noiLamViec")
+    String noiLamViec;
+
     @JsonIgnore
     @Builder.Default
     Map<String, Object> unknownFields = new HashMap<>();
@@ -109,6 +114,11 @@ public class UpdateProfileRequest {
     public void setBhytGiaTriDen(LocalDate v) { this.bhytGiaTriDen = v; presentFields.add("bhytGiaTriDen"); }
     public void setNguoiNhaHoTenDiaChi(String v) { this.nguoiNhaHoTenDiaChi = v; presentFields.add("nguoiNhaHoTenDiaChi"); }
     public void setNguoiNhaSoDienThoai(String v) { this.nguoiNhaSoDienThoai = v; presentFields.add("nguoiNhaSoDienThoai"); }
+
+    public void setNoiLamViec(String value) {
+        this.noiLamViec = value;
+        presentFields.add("noiLamViec");
+    }
 
     public boolean hasNoValidFields() {
         return presentFields.isEmpty();

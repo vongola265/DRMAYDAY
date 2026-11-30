@@ -1,6 +1,7 @@
 package com.cnw.medical_system.service;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -10,6 +11,8 @@ import com.cnw.medical_system.dto.request.RoleRequest;
 import com.cnw.medical_system.dto.response.RoleListResponse;
 import com.cnw.medical_system.dto.response.RoleResponse;
 import com.cnw.medical_system.entity.TaiKhoan;
+import com.cnw.medical_system.exception.ApiContractException;
+import com.cnw.medical_system.exception.ResourceNotFoundException;
 import com.cnw.medical_system.entity.VaiTro;
 import com.cnw.medical_system.repository.TaiKhoanRepository;
 import com.cnw.medical_system.repository.VaiTroRepository;
@@ -33,11 +36,15 @@ public class RoleService {
         // 1.Kiểm tra quyền Admin
         checkAdminPermission();
 
-        String roleName = request.getName().trim().toLowerCase();
+        String requestedName = request.getName().trim();
+        String roleName = requestedName.toLowerCase(Locale.ROOT);
 
         // 2. Chặn đặt tên trung vai trò mặc định của hệ thống
         if (RESERVED_ROLES.contains(roleName)) {
-            throw new RuntimeException("Không được phép tạo vai trò trùng với vai trò hệ thống đã có: " + roleName);
+            if (!requestedName.equals(roleName)) {
+                throw new ApiContractException("1004", 400, "Mã vai trò hệ thống phải viết thường");
+            }
+            throw new ApiContractException("9996", 409, "Mã vai trò hệ thống đã tồn tại");
         }
         // 3. Kiểm tra xem tên vai trò đã tồn tại trong CSDL chưa
         if (vaiTroRepository.existsByTenVaiTroIgnoreCase(roleName)) {
@@ -55,6 +62,29 @@ public class RoleService {
         vaiTro = vaiTroRepository.save(vaiTro);
         return RoleResponse.builder().id(vaiTro.getMaVaiTro()).name(vaiTro.getTenVaiTro())
                 .description(vaiTro.getMoTaVaiTro()).parentRoleId(request.getParentRoleId()).build();
+    }
+
+    @Transactional
+    public RoleResponse updateRole(Long id, RoleRequest request) {
+        checkAdminPermission();
+        VaiTro role = vaiTroRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy vai trò"));
+        String proposedName = request.getName().trim().toLowerCase(Locale.ROOT);
+        String existingName = role.getTenVaiTro();
+        if (!proposedName.equalsIgnoreCase(toStandardRoleName(existingName))) {
+            if (RESERVED_ROLES.contains(existingName) || Set.of("director", "ky_thuat_vien").contains(existingName)
+                    || RESERVED_ROLES.contains(proposedName) || Set.of("director", "ky_thuat_vien").contains(proposedName)) {
+                throw new ApiContractException("1004", 400, "Không thể đổi mã vai trò hệ thống");
+            }
+            if (vaiTroRepository.existsByTenVaiTroIgnoreCase(proposedName)) {
+                throw new ApiContractException("9996", 409, "Mã vai trò đã tồn tại");
+            }
+            role.setTenVaiTro(proposedName);
+            role.setTenHienThi(request.getName().trim());
+        }
+        role.setMoTaVaiTro(request.getDescription());
+        return RoleResponse.builder().id(role.getMaVaiTro()).name(toStandardRoleName(role.getTenVaiTro()))
+                .description(role.getMoTaVaiTro()).build();
     }
 
     // API 16: get_list_roles

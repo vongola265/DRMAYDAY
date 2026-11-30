@@ -14,6 +14,7 @@ import org.springframework.security.web.firewall.HttpFirewall;
 import org.springframework.security.web.firewall.StrictHttpFirewall;
 
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpMethod;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -26,6 +27,7 @@ public class SecurityConfig {
         JwtAuthenticationFilter jwtAuthenticationFilter;
         // danh sách các đường dẫn công khai (ai cũng vào được, không cần token)
         static String[] PUBLIC_ENDPOINTS = {
+                        "/health",
                         "/auth/login",
                         "/auth/signup",
                         "/v3/api-docs/**",
@@ -47,6 +49,10 @@ public class SecurityConfig {
                                                 .requestMatchers(PUBLIC_ENDPOINTS).permitAll() // Mở cửa tự do cho
                                                                                                // Login, Register,
                                                                                                // Swagger
+                                                .requestMatchers(HttpMethod.POST, "/branches/**", "/departments/**", "/rooms/**", "/templates/**").hasAnyRole("admin", "director")
+                                                .requestMatchers(HttpMethod.PUT, "/branches/**", "/departments/**", "/rooms/**", "/templates/**").hasAnyRole("admin", "director")
+                                                .requestMatchers(HttpMethod.PATCH, "/templates/**").hasAnyRole("admin", "director")
+                                                .requestMatchers(HttpMethod.DELETE, "/branches/**", "/departments/**", "/rooms/**", "/templates/**").hasAnyRole("admin", "director")
                                                 .anyRequest().authenticated() // Bắt buộc phải có Token cho tất cả API
                                                                               // còn lại
                                 )
