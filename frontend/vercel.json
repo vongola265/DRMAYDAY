@@ -26,35 +26,7 @@
       "destination": "https://drmayday-backend-merge.onrender.com/api/v1/health"
     },
     {
-      "source": "/records/:path*",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/patients/:path*",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/profile/:path*",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/uas7/:path*",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/admin/:path*",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/recovery/:path*",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/signup/:path*",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/notifications/:path*",
+      "source": "/((?!api/|health$).*)",
       "destination": "/index.html"
     }
   ]
