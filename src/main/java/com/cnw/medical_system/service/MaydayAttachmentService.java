@@ -21,8 +21,8 @@ public class MaydayAttachmentService {
     private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
     private static final String COLUMNS = """
             SELECT t.ma_tep_dinh_kem, t.ma_ho_so, t.ten_tep_goc, t.dinh_dang_tep, t.loai_phuong_tien, t.phan_loai_muc_dich,
-                   t.mo_ta_tep, t.thoi_diem_tao, a.ma_nguoi AS user_id
-            FROM tepdinhkem t LEFT JOIN taikhoan a ON a.ma_tai_khoan = t.ma_tai_khoan
+                   t.mo_ta_tep, t.thoi_diem_tao, t.ma_tai_khoan AS user_id
+            FROM tepdinhkem t
             """;
     private final JdbcTemplate jdbc;
     private final MaydayAuthService auth;
@@ -37,8 +37,7 @@ public class MaydayAttachmentService {
         validateFile(file);
         validateText(category, 100, "category");
         validateText(description, 1000, "description");
-        if (recordId == null || recordId.isBlank()) throw new MaydayApiException("1002", "Thiếu medical_record_id");
-        long record = parsePositiveId(recordId, "medical_record_id");
+        long record = recordId == null || recordId.isBlank() ? defaultRecord(actor) : parsePositiveId(recordId, "medical_record_id");
         var data = records.get(record, actor);
         if (java.util.Set.of("completed", "cancelled").contains(data.get("status"))) {
             throw new MaydayApiException("1010", "Hồ sơ đã đóng");
@@ -64,6 +63,16 @@ public class MaydayAttachmentService {
     }
 
     @Transactional
+    /** DB chung bắt buộc tệp thuộc một hồ sơ: bệnh nhân không chỉ định thì dùng hồ sơ đang mở mới nhất của mình. */
+    private long defaultRecord(TaiKhoan actor) {
+        List<Long> open = jdbc.queryForList("""
+                SELECT ma_ho_so FROM hosobenhan WHERE ma_benh_nhan=? AND trang_thai IN ('pending','in_progress')
+                ORDER BY ma_ho_so DESC LIMIT 1
+                """, Long.class, actor.getNguoi().getMaNguoi());
+        if (open.isEmpty()) throw new MaydayApiException("1002", "Thiếu medical_record_id");
+        return open.get(0);
+    }
+
     public List<MaydayAttachmentResponse> uploadBatch(TaiKhoan actor, List<MultipartFile> files, String recordId, String description) {
         var result = new java.util.ArrayList<MaydayAttachmentResponse>();
         for (var file : files) result.add(upload(actor, file, recordId, "clinical_record", description));
@@ -76,13 +85,17 @@ public class MaydayAttachmentService {
                 (rs, row) -> map(rs), id);
     }
 
-    public List<MaydayAttachmentResponse> listForUser(Long personId, TaiKhoan actor) {
-        if (!personId.equals(actor.getNguoi().getMaNguoi())) {
+    /** userId là mã tài khoản, khớp user_id trả về khi đăng ký và đăng nhập. Nhân viên chỉ thấy tệp của hồ sơ mình được xem. */
+    public List<MaydayAttachmentResponse> listForUser(Long accountId, TaiKhoan actor) {
+        boolean own = accountId.equals(actor.getMaTaiKhoan());
+        if (!own && !auth.isStaff(actor) && !auth.isAdmin(actor)) {
             throw new MaydayApiException("1009", "Không có quyền xem tệp của người dùng khác");
         }
+        Integer exists = jdbc.queryForObject("SELECT count(*) FROM taikhoan WHERE ma_tai_khoan=?", Integer.class, accountId);
+        if (exists == null || exists == 0) throw new MaydayApiException("9992", "Không tìm thấy người dùng");
         return jdbc.query(COLUMNS + " WHERE t.ma_tai_khoan = ? ORDER BY t.thoi_diem_tao DESC, t.ma_tep_dinh_kem DESC",
-                (rs, row) -> map(rs), actor.getMaTaiKhoan()).stream()
-                .filter(file -> records.canRead(Long.valueOf(file.medicalRecordId()), actor)).toList();
+                (rs, row) -> map(rs), accountId).stream()
+                .filter(file -> own || auth.isAdmin(actor) || records.canRead(Long.valueOf(file.medicalRecordId()), actor)).toList();
     }
 
     void attachToRecord(Long id, long recordId, TaiKhoan actor) {
@@ -100,11 +113,11 @@ public class MaydayAttachmentService {
     @Transactional
     public void delete(Long id, TaiKhoan actor) {
         MaydayAttachmentResponse attachment = find(id, actor);
-        if (!auth.isAdmin(actor) && !String.valueOf(actor.getNguoi().getMaNguoi()).equals(attachment.userId())) {
+        if (!auth.isAdmin(actor) && !String.valueOf(actor.getMaTaiKhoan()).equals(attachment.userId())) {
             throw new MaydayApiException("1009", "Không có quyền xóa tệp này");
         }
-        Integer references = jdbc.queryForObject("SELECT count(*) FROM anhchuptonthuong WHERE ma_tep_dinh_kem = ?", Integer.class, id);
-        if (references != null && references > 0) throw new MaydayApiException("1009", "Tệp đang được sử dụng");
+        // Ảnh tổn thương chỉ là mốc theo dõi của tệp này nên bị gỡ cùng tệp.
+        jdbc.update("DELETE FROM anhchuptonthuong WHERE ma_tep_dinh_kem = ?", id);
         String key = jdbc.queryForObject("SELECT duong_dan_luu_tru FROM tepdinhkem WHERE ma_tep_dinh_kem = ?", String.class, id);
         jdbc.update("DELETE FROM tepdinhkem WHERE ma_tep_dinh_kem = ?", id);
         storage.delete(key);

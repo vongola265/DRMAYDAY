@@ -71,7 +71,7 @@ public class MaydayAttachmentController {
         TaiKhoan actor = auth.requireAccount(authorization);
         if ((recordId == null || recordId.isBlank()) && (userId == null || userId.isBlank())) throw new MaydayApiException("1002", "Thiếu user_id");
         if (userId != null && !userId.matches("[0-9]+")) throw new MaydayApiException("1003", "user_id sai định dạng");
-        if (userId != null && !String.valueOf(actor.getNguoi().getMaNguoi()).equals(userId)) {
+        if (userId != null && !String.valueOf(actor.getMaTaiKhoan()).equals(userId)) {
             throw new MaydayApiException("1009", "Không thể tải tệp cho người dùng khác");
         }
         if (files == null || files.isEmpty()) throw new MaydayApiException("1002", "Thiếu danh sách hình ảnh");

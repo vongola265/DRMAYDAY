@@ -140,8 +140,11 @@ public class MaydayRecordService {
     public Map<String, Object> cancel(long id, String status, TaiKhoan user) {
         if (!"cancelled".equals(status)) throw new MaydayApiException("1004", "Chỉ hỗ trợ chuyển sang cancelled");
         Map<String, Object> row = lock(id);
-        if ("cancelled".equals(row.get("trang_thai")) && auth.isAdmin(user)) return view(load(id), user);
-        if (Set.of("completed", "cancelled").contains(row.get("trang_thai"))) throw new MaydayApiException("1010", "Hồ sơ đã đóng");
+        // Quản trị viên được hủy (xóa mềm) hồ sơ ở mọi trạng thái; gọi lại trên hồ sơ đã hủy không lỗi.
+        if (auth.isAdmin(user) && "cancelled".equals(row.get("trang_thai"))) return view(load(id), user);
+        if (!auth.isAdmin(user) && Set.of("completed", "cancelled").contains(row.get("trang_thai"))) {
+            throw new MaydayApiException("1010", "Hồ sơ đã đóng");
+        }
         boolean owner = auth.isPatient(user) && same(row.get("ma_benh_nhan"), user) && "pending".equals(row.get("trang_thai"));
         if (!owner && !auth.isAdmin(user) && !assigned(row, user)) throw denied();
         act(user);

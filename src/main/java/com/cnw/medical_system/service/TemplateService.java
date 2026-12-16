@@ -380,6 +380,8 @@ public class TemplateService {
     }
 
     private long resolveOwned(String key, TaiKhoan user) {
+        // Chỉ quản trị viên và bác sĩ soạn mẫu; vai trò khác bị từ chối trước khi tra mẫu.
+        if (!auth.isAdmin(user) && !auth.isDoctor(user)) throw error("1009", "Không có quyền sửa biểu mẫu");
         long id = resolve(key, user);
         var row = jdbc.queryForMap("SELECT loai_mau, ma_nguoi_tao FROM maubieu WHERE ma_mau=?", id);
         if (!canEdit(row, user)) throw error("1009", "Chỉ tác giả được sửa mẫu này");

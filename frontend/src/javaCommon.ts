@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 export type Key = string | number;
-export type Person = { id: Key; full_name: string; phone: string; role_name: string; kind: "patient" | "staff" };
+export type Person = { id: Key; account_id?: Key; full_name: string; phone: string; role_name: string; kind: "patient" | "staff" };
 export type Listing<T> = T[] | { items?: T[]; data?: T[]; total?: number | string };
 
 export const roles: Record<string, string> = {

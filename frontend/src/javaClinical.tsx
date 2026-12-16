@@ -90,7 +90,7 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
       : tab === "lesions" ? recordType === "MAN" ?
         <RecordLesions record={record.medical_record_id} patient={patient} editable={canEditMedia} /> :
         <p className="java-empty">Theo dõi đợt tổn thương dành cho bệnh án mề đay mạn. Bạn có thể ghi ảnh ở mục Ảnh hồ sơ.</p>
-      : tab === "attachments" ? <RecordAttachments record={record.medical_record_id} actorId={person.id} editable={canEditMedia} />
+      : tab === "attachments" ? <RecordAttachments record={record.medical_record_id} actorId={person.account_id ?? person.id} editable={canEditMedia} />
       : data.error ? <ErrorState error={data.error} retry={data.reload} /> : data.loading || !data.data ? <Loading /> : <>
       {tab === "exam" && (editable ? <ExamForm key={draftKey}
         value={{ ...(followUp ? {} : record), ...drafts[draftKey] }}

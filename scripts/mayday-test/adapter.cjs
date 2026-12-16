@@ -161,7 +161,15 @@ function prepareWeek7Fixtures({ expectedDatabaseName: db, uniquePrefix }) {
         questions: template.questions, absentQuestionId };
 }
 
-function prepareRecord({ expectedDatabaseName: db, patientId, assignedDoctorId, templateId, status }) {
+// Bộ test dùng user_id (mã tài khoản) trả về lúc đăng ký; bảng nghiệp vụ dùng mã người.
+function personOf(db, accountId) {
+    if (accountId === undefined || accountId === null || accountId === '') return '';
+    return query(db, "SELECT ma_nguoi FROM taikhoan WHERE ma_tai_khoan=:'id';", { id: accountId });
+}
+
+function prepareRecord({ expectedDatabaseName: db, patientId: patientAccount, assignedDoctorId: doctorAccount, templateId, status }) {
+    const patientId = personOf(db, patientAccount);
+    const assignedDoctorId = personOf(db, doctorAccount);
     ensureStaff(db, assignedDoctorId);
     query(db, "INSERT INTO benhnhan (ma_benh_nhan) VALUES (:'patientId') ON CONFLICT (ma_benh_nhan) DO NOTHING;", { patientId });
     const medicalRecordId = Number(lastLine(query(db, `
@@ -248,8 +256,12 @@ function templateInUse(db, codeTemplate) {
         WITH n AS (INSERT INTO nguoi (ho_ten, so_dien_thoai) VALUES ('Fixture patient', :'phone') RETURNING ma_nguoi)
         INSERT INTO benhnhan (ma_benh_nhan) SELECT ma_nguoi FROM n RETURNING ma_benh_nhan;
     `, { phone: '09' + randomInt(10000000, 100000000) });
-    return prepareRecord({ expectedDatabaseName: db, patientId: patient,
-        assignedDoctorId: query(db, `SELECT ${FIXTURE_DOCTOR};`), templateId: codeTemplate, status: 'in_progress' }).fixtureId;
+    const account = query(db, `INSERT INTO taikhoan (ma_nguoi, ten_dang_nhap, mat_khau_ma_hoa, ma_vai_tro, trang_thai_hoat_dong)
+        SELECT :'patient', 'fx_' || :'patient', 'fixture-disabled', (SELECT ma_vai_tro FROM vaitro WHERE ten_vai_tro='benh_nhan'), false
+        RETURNING ma_tai_khoan;`, { patient });
+    return prepareRecord({ expectedDatabaseName: db, patientId: account,
+        assignedDoctorId: query(db, "SELECT ma_tai_khoan FROM taikhoan WHERE ten_dang_nhap='fixture_doctor';"),
+        templateId: codeTemplate, status: 'in_progress' }).fixtureId;
 }
 
 module.exports = {
@@ -393,14 +405,16 @@ module.exports = {
     },
     cleanupWeek5Fixtures({ fixtureIds }) { return cleanupTracked(fixtureIds); },
     prepareUserWithLinkedData({ expectedDatabaseName: db, phone }) {
-        const patientId = query(db, "SELECT ma_nguoi FROM nguoi WHERE so_dien_thoai=:'phone';", { phone });
+        const patientId = query(db, `SELECT t.ma_tai_khoan FROM taikhoan t JOIN nguoi n ON n.ma_nguoi=t.ma_nguoi
+                                     WHERE n.so_dien_thoai=:'phone' LIMIT 1;`, { phone });
         return prepareRecord({ expectedDatabaseName: db, patientId, status: 'pending' });
     },
     prepareWeek6Fixtures,
     prepareWeek6MedicalRecord: prepareRecord,
     cleanupWeek6Fixtures({ expectedDatabaseName: db, fixtureIds, medicalRecordIds = [], patientIds = [] }) {
         cleanupTracked(fixtureIds);
-        const owned = lines(query(db, "SELECT ma_ho_so FROM hosobenhan WHERE ma_benh_nhan=ANY(string_to_array(:'patients',',')::bigint[]);",
+        const owned = lines(query(db, `SELECT h.ma_ho_so FROM hosobenhan h JOIN taikhoan t ON t.ma_nguoi=h.ma_benh_nhan
+                                       WHERE t.ma_tai_khoan=ANY(string_to_array(:'patients',',')::bigint[]);`,
             { patients: patientIds.join(',') }));
         for (const id of new Set([...medicalRecordIds, ...owned].map(String))) recordCleanup(db, id);
         return { cleaned: true };
@@ -421,7 +435,7 @@ module.exports = {
                 INSERT INTO tepdinhkem (ma_ho_so, ma_tai_khoan, ten_tep_goc, duong_dan_luu_tru, duong_dan_url,
                                         dinh_dang_tep, loai_phuong_tien, dung_luong_byte)
                 SELECT :'medicalRecordId', ma_tai_khoan, 'fixture.png', :'key', :'fileUrl', 'image/png', 'image', :'size'
-                FROM taikhoan WHERE ma_nguoi=:'patientId' LIMIT 1 RETURNING ma_tep_dinh_kem
+                FROM taikhoan WHERE ma_tai_khoan=:'patientId' LIMIT 1 RETURNING ma_tep_dinh_kem
             ), photo AS (
                 INSERT INTO anhchuptonthuong (ma_tep_dinh_kem, ma_dot_ton_thuong_da, ma_vi_tri_ton_thuong, thoi_diem_chup, moc_tien_trien)
                 SELECT ma_tep_dinh_kem, :'episodeId', :'locationId', CURRENT_TIMESTAMP, 'start' FROM attachment
@@ -463,7 +477,7 @@ module.exports = {
             WHERE i.ma_chi_tiet=:'item' AND k.ma_ket_qua_can_lam_sang=(SELECT max(ma_ket_qua_can_lam_sang) FROM ketquacanlamsang) \\g /dev/null
             SELECT max(ma_ket_qua_can_lam_sang) FROM ketquacanlamsang;
             COMMIT;
-        `, { item: labRequestItemId, value: resultValue ?? '', note: resultNote ?? '', doctor: concludedBy ?? '' }));
+        `, { item: labRequestItemId, value: resultValue ?? '', note: resultNote ?? '', doctor: personOf(db, concludedBy) }));
         return { fixtureId: trackFixture(() => purge(db, "DELETE FROM ketquacanlamsang WHERE ma_ket_qua_can_lam_sang=:'id';", { id })), resultId: Number(id) };
     },
     cleanupWeek10Fixtures({ fixtureIds }) { return cleanupTracked(fixtureIds); },
