@@ -62,21 +62,13 @@ public class LesionEpisode {
     @Column(name = "chi_tiet_dot_ton_thuong", columnDefinition = "TEXT")
     String details;
 
-    @Column(name = "thoi_diem_tao", nullable = false, updatable = false)
+    @org.hibernate.annotations.Generated(event = {org.hibernate.generator.EventType.INSERT, org.hibernate.generator.EventType.UPDATE})
+    @Column(name = "thoi_diem_tao", insertable = false, updatable = false)
     OffsetDateTime createdAt;
 
-    @Column(name = "thoi_diem_cap_nhat", nullable = false)
+    @org.hibernate.annotations.Generated(event = {org.hibernate.generator.EventType.INSERT, org.hibernate.generator.EventType.UPDATE})
+    @Column(name = "thoi_diem_cap_nhat", insertable = false, updatable = false)
     OffsetDateTime updatedAt;
 
-    @PrePersist
-    void onCreate() {
-        OffsetDateTime now = OffsetDateTime.now();
-        createdAt = now;
-        updatedAt = now;
-    }
 
-    @PreUpdate
-    void onUpdate() {
-        updatedAt = OffsetDateTime.now();
-    }
 }

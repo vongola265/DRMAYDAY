@@ -12,4 +12,6 @@ Chạy riêng một tuần.
 
 Script in đường dẫn nhật ký server, nhật ký Jest và results.json.
 
-Profile triển khai dùng tiền tố /api/v1. Cấu hình SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD và MAYDAY_JWT_SECRET ổn định với ít nhất 32 byte. [backend-integration.sql](../../docs/backend-integration.sql) bổ sung bảng và cột ứng dụng trên PostgreSQL có schema Mayday. Bộ nhận OTP dùng cho Jest hoạt động trong profile test khi MAYDAY_TEST_FIXTURES_ENABLED=true.
+DB kiểm thử được dựng từ [schema DB chung](../../database/shared-schema/schema.sql), dữ liệu danh mục trong [seed-catalogs.sql](../../database/shared-schema/seed-catalogs.sql) và [postgres.sql](postgres.sql) (một bộ câu hỏi sàng lọc đang dùng, một bác sĩ fixture). Không chạy bộ test này trên DB chung hay bản deploy.
+
+Profile `test` dùng tiền tố /api và ghi OTP ra nhật ký server để adapter đọc lại. Bản dùng DB chung không có móc giả lập lỗi SMS, lỗi lưu trữ hay tua đồng hồ, nên các ca kiểm thử cần các móc đó sẽ không qua. Một số ca khác trượt theo thiết kế vì trigger của DB chung chặn, ví dụ quản trị viên tạo hoặc sửa mẫu bệnh án, hay sửa câu hỏi của mẫu đã phát hành.

@@ -32,9 +32,11 @@ public class EndpointPermissionController {
     public ApiResponse<Map<String, Object>> read(@RequestHeader("Authorization") String token) {
         requireAdmin(token);
         return ApiResponse.success(Map.of("endpoints", endpoints(), "rules", jdbc.queryForList("""
-                SELECT e.method, e.path_pattern AS path, e.permission_id
-                FROM drmayday_endpoint_permissions e ORDER BY e.path_pattern, e.method
-                """)));
+                SELECT split_part(substr(ten_quyen_han, 5), ' ', 1) AS method,
+                       substr(ten_quyen_han, 6 + length(split_part(substr(ten_quyen_han, 5), ' ', 1))) AS path,
+                       CAST(mo_ta AS bigint) AS permission_id
+                FROM quyenhan WHERE nhom_quyen=? ORDER BY ten_quyen_han
+                """, RULE_GROUP)));
     }
 
     @PutMapping
@@ -43,15 +45,19 @@ public class EndpointPermissionController {
         if (!endpoints().contains(new Endpoint(rule.method(), rule.path()))) {
             throw new ApiContractException("1004", 400, "API không hợp lệ");
         }
+        String name = ruleName(rule.method(), rule.path());
+        if (name.length() > 100) throw new ApiContractException("1004", 400, "Đường dẫn API quá dài");
         if (rule.permissionId() == null) {
-            jdbc.update("DELETE FROM drmayday_endpoint_permissions WHERE method=? AND path_pattern=?", rule.method(), rule.path());
+            jdbc.update("DELETE FROM quyenhan WHERE nhom_quyen=? AND ten_quyen_han=?", RULE_GROUP, name);
         } else {
-            int updated = jdbc.update("""
-                    INSERT INTO drmayday_endpoint_permissions (method, path_pattern, permission_id)
-                    SELECT ?, ?, ma_quyen_han FROM quyenhan WHERE ma_quyen_han=?
-                    ON CONFLICT (method, path_pattern) DO UPDATE SET permission_id=EXCLUDED.permission_id
-                    """, rule.method(), rule.path(), rule.permissionId());
-            if (updated != 1) throw new ApiContractException("9992", 404, "Không tìm thấy quyền");
+            boolean exists = Boolean.TRUE.equals(jdbc.queryForObject(
+                    "SELECT EXISTS(SELECT 1 FROM quyenhan WHERE ma_quyen_han=? AND nhom_quyen IS DISTINCT FROM ?)",
+                    Boolean.class, rule.permissionId(), RULE_GROUP));
+            if (!exists) throw new ApiContractException("9992", 404, "Không tìm thấy quyền");
+            jdbc.update("""
+                    INSERT INTO quyenhan (ten_quyen_han, nhom_quyen, mo_ta) VALUES (?, ?, ?)
+                    ON CONFLICT (ten_quyen_han) DO UPDATE SET mo_ta=EXCLUDED.mo_ta
+                    """, name, RULE_GROUP, rule.permissionId().toString());
         }
         return ApiResponse.success(Map.of());
     }
@@ -65,6 +71,13 @@ public class EndpointPermissionController {
                 info.getPatternValues().stream().filter(EndpointPermissionController::managedPath).flatMap(path ->
                         info.getMethodsCondition().getMethods().stream().map(method -> new Endpoint(method.name(), path))))
                 .distinct().sorted(Comparator.comparing(Endpoint::path).thenComparing(Endpoint::method)).toList();
+    }
+
+    /** Quy tắc API lưu thành một dòng quyenhan: tên "API:METHOD /path", mô tả là mã quyền cần có. */
+    public static final String RULE_GROUP = "API_ENDPOINT";
+
+    public static String ruleName(String method, String path) {
+        return "API:" + method + " " + path;
     }
 
     public static boolean managedPath(String path) {

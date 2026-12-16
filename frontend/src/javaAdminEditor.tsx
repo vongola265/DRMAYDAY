@@ -2,9 +2,8 @@ import { useState } from "react";
 import { api, date, send } from "./api";
 import { roles, useAction, type Key } from "./javaCommon";
 import { ErrorState, Loading, useData } from "./ui";
-import { TemplateSections } from "./javaTemplates";
 
-export type Catalog = "users" | "roles" | "permissions" | "branches" | "departments" | "rooms" | "templates";
+export type Catalog = "users" | "roles" | "permissions" | "branches" | "departments" | "rooms";
 export type CatalogRow = {
   id?: Key; user_id?: Key; name?: string; full_name?: string; phone?: string; role_name?: string;
   code_template?: string; display_name?: string; username?: string; description?: string; gender?: string;
@@ -13,7 +12,7 @@ export type CatalogRow = {
 };
 export const rowTitle = (row: CatalogRow) =>
   (row.full_name ?? row.display_name ?? row.name ?? row.code_template ?? "").replace(/^\s*(?:\[demo\]\s*)+/i, "") || "Chưa có tên";
-export const rowKey = (row: CatalogRow, catalog: Catalog) => catalog === "templates" ? row.code_template ?? row.id : row.user_id ?? row.id;
+export const rowKey = (row: CatalogRow, _catalog?: Catalog) => row.user_id ?? row.id;
 export const isStaffRow = (row?: CatalogRow) => !!row?.role_name && !["patient", "benh_nhan"].includes(row.role_name);
 export type OrganizationScope = { branch_id?: Key; department_id?: Key; room_id?: Key };
 type Field = { key: keyof CatalogRow | "password" | "internal"; label: string; type?: string; required?: boolean;
@@ -71,10 +70,6 @@ export function AdminEditor({ catalog, label, row, organization, focusPermission
     branches: [nameField, { key: "address", label: "Địa chỉ", required: true, max: 255 }, phone],
     departments: [nameField, { key: "branch_id", label: "Chi nhánh", required: true, choices: optionRows(choices.data?.branches) }, description],
     rooms: [nameField, { key: "department_id", label: "Khoa", required: true, choices: optionRows(choices.data?.departments) }, description],
-    templates: [...(id == null ? [{ key: "code_template", label: "Mã biểu mẫu", required: true, pattern: "TMPL_[A-Z0-9_]{3,40}" }] as Field[] : []),
-      nameField, { key: "record_type", label: "Loại bệnh án", required: true, choices: [
-        { value: "CAP", label: "Mề đay cấp" }, { value: "MAN", label: "Mề đay mạn" },
-      ] }, description, { key: "version", label: "Phiên bản", pattern: "[0-9]+(\\.[0-9]+){0,2}" }, ...(id == null ? [] : [status])],
   };
   if (detail.error) return <section className="java-editor">
     <div className="java-panel-title"><h3>Không mở được mục chỉnh sửa</h3>
@@ -97,13 +92,11 @@ export function AdminEditor({ catalog, label, row, organization, focusPermission
           if (!val && !["description", "address"].includes(key)) continue;
           body[key] = numeric.has(key) || key === "is_active" && catalog === "users" ? Number(val) : val;
         }
-        if (catalog === "templates" && id == null) body.is_active = "0";
         const saved = await send<CatalogRow>(internal ? "/auth/create-staff" : base + (id == null ? "" : "/" + encodeURIComponent(id)),
           id == null ? "POST" : "PUT", body);
-        onSaved(catalog === "templates" && id == null ? saved : undefined);
+        onSaved(saved);
       });
     }}>
-      {catalog === "templates" && id == null && <p>Mẫu được tạo ở trạng thái chưa kích hoạt. Thêm các phần, câu hỏi rồi bật mẫu khi sẵn sàng.</p>}
       {descriptors[catalog].map(field => {
         const raw = value?.[field.key as keyof CatalogRow] ?? (id == null ? organization?.[field.key as keyof OrganizationScope] : undefined);
         const fallback = field.key === "is_active" ? "1" : field.key === "version" ? "1" : "";
@@ -132,7 +125,7 @@ export function AdminEditor({ catalog, label, row, organization, focusPermission
       })}
       <div className="java-flow-actions">
         <button className="btn primary" disabled={action.busy || choices.loading || !!choices.error}>
-          {id == null ? catalog === "templates" ? "Tạo mẫu và thêm câu hỏi" : "Tạo mới" : "Lưu thay đổi"}</button>
+          {id == null ? "Tạo mới" : "Lưu thay đổi"}</button>
         {canDelete && catalog !== "users" && <button className="btn secondary" type="button" disabled={action.busy}
           onClick={() => setRemove(!remove)}>Xóa mục</button>}
       </div>
@@ -152,8 +145,7 @@ export function AdminEditor({ catalog, label, row, organization, focusPermission
     {roleDetails && <RolePermissions id={id} admin={roleName === "admin"} focusPermission={focusPermission} />}
     {id != null && catalog === "users" && value && isStaffRow(value) && <StaffAssignment key={id}
       id={id} row={value} onSaved={() => { detail.reload(); onAssignmentSaved(); }} />}
-    {roleDetails ? <details className="java-editor"><summary>Chỉnh thông tin vai trò</summary>{fields}</details> :
-      catalog === "templates" && id != null ? <details className="java-editor"><summary>Thông tin và trạng thái mẫu</summary>{fields}</details> : fields}
+    {roleDetails ? <details className="java-editor"><summary>Chỉnh thông tin vai trò</summary>{fields}</details> : fields}
 
     {canDelete && catalog === "users" && !remove && <div className="java-admin-delete">
       <button type="button" className="btn secondary java-cancel-record" disabled={action.busy}
@@ -172,7 +164,6 @@ export function AdminEditor({ catalog, label, row, organization, focusPermission
       </div>
     </section>}
     {action.error && <p role="alert" className="inline-error">{action.error}</p>}
-    {id != null && catalog === "templates" && <TemplateSections code={String(id)} />}
   </section>;
 }
 

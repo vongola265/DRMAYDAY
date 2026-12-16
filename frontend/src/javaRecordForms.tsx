@@ -1,13 +1,27 @@
 import { useState } from "react";
 import { api, send } from "./api";
 import { useAction, type Key } from "./javaCommon";
-import { ImageForm, ProtectedImage, RemoveButton, linkUploaded, uploadAttachment } from "./javaLesions";
-import { conditionValues, enabled, sectionOwner, sorted, type TemplateDetail, type TemplateQuestion, type TemplateSection } from "./javaTemplates";
+import { conditionValues, enabled, sorted, type TemplateDetail, type TemplateQuestion, type TemplateSection } from "./javaTemplates";
 import { ErrorState, Loading, useData } from "./ui";
 
-type ScreeningQuestion = { question_code: string; question_text: string; is_required: boolean;
+type ScreeningQuestion = { question_code: string; question_text: string; is_required: boolean; type: string; unit?: string;
   options: { label: string; value: string }[]; display_order: number };
-export type ScreeningResult = { classify_id: Key; classified_type: string; classification_note: string; recommended_template_code?: string };
+export type ScreeningResult = { classify_id: Key; classified_type: string; classification_note: string };
+function ScreeningInput({ question }: { question: ScreeningQuestion }) {
+  const name = question.question_code, required = question.is_required;
+  if (question.type === "CHON_NHIEU") return <fieldset className="java-answer-options"><legend>{question.question_text}</legend>
+    {question.options.map(o => <label key={o.value} className="java-answer-option">
+      <input type="checkbox" name={name} value={o.value} />{o.label}</label>)}</fieldset>;
+  const field = question.type === "CHON_MOT" ? <select name={name} required={required}>
+      <option value="">Chọn câu trả lời</option>
+      {question.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+    : question.type === "CO_KHONG" ? <select name={name} required={required}>
+      <option value="">Chọn câu trả lời</option><option value="true">Có</option><option value="false">Không</option></select>
+    : question.type === "CHU" ? <textarea name={name} required={required} maxLength={2000} rows={2} />
+    : <input name={name} required={required} type={question.type === "SO" ? "number" : question.type === "NGAY" ? "date" : "text"}
+        step="any" />;
+  return <label>{question.question_text}{question.unit && " (" + question.unit + ")"}{field}</label>;
+}
 export function ScreeningForm({ patientId, onResult }: { patientId?: Key; onResult: (result: ScreeningResult) => void }) {
   const data = useData(() => api<ScreeningQuestion[]>("/medical-records/classify-questions"), []);
   const action = useAction();
@@ -17,21 +31,19 @@ export function ScreeningForm({ patientId, onResult }: { patientId?: Key; onResu
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
         void action.run(async () => {
-          const result = await send<ScreeningResult>("/medical-records/classify", "POST", {
-            ...(patientId ? { patient_id: Number(patientId) } : {}),
-            answers: Array.from(fields, ([question_code, value]) => ({ question_code, answer_value: String(value) }))
-              .filter(answer => answer.answer_value),
-          });
-          onResult(result);
+          const answers = data.data!.map(question => {
+            const values = fields.getAll(question.question_code).map(String).filter(Boolean);
+            const answer_value = question.type === "CHON_NHIEU" ? values : question.type === "SO" && values[0] ? Number(values[0])
+              : question.type === "CO_KHONG" && values[0] ? values[0] === "true" : values[0];
+            return { question_code: question.question_code, answer_value };
+          }).filter(answer => Array.isArray(answer.answer_value) ? answer.answer_value.length : answer.answer_value !== undefined);
+          onResult(await send<ScreeningResult>("/medical-records/classify", "POST", {
+            ...(patientId ? { patient_id: Number(patientId) } : {}), answers,
+          }));
         });
       }}>
         {[...data.data].sort((a, b) => a.display_order - b.display_order).map(question =>
-          <label key={question.question_code}>{question.question_text}
-            <select name={question.question_code} required={question.is_required}>
-              <option value="">Chọn câu trả lời</option>
-              {question.options?.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          </label>)}
+          <ScreeningInput key={question.question_code} question={question} />)}
         <div><button className="btn primary" disabled={action.busy}>Lưu kết quả sàng lọc</button></div>
         {action.error && <p className="inline-error" role="alert">{action.error}</p>}
       </form>}
@@ -40,7 +52,6 @@ export function ScreeningForm({ patientId, onResult }: { patientId?: Key; onResu
 
 type Answer = { answer_id: Key; question_id: Key; answer_text?: string; question_option_id?: Key;
   answer_value?: { values?: string[] } };
-type AnswerImage = { answer_image_id: Key; attachment_id: Key };
 type Question = TemplateQuestion & { answer_question_id?: Key; options?: (NonNullable<TemplateQuestion["options"]>[number] & { id?: Key })[] };
 const storageId = (question: Question) => String(question.answer_question_id ?? question.question_id);
 function answerValues(answer?: Answer) {
@@ -60,23 +71,15 @@ function isVisible(question: Question, selected: Record<string, string[]>, quest
     .map(o => o.option_value)];
   return conditionValues(question.show_if_answer).some(value => normalized.includes(value));
 }
-export function RecordAnswers({ record, template, patient, editable, onExam }: {
-  record: Key; template?: string; patient: boolean; editable: boolean; onExam: () => void;
-}) {
+type RecordForm = { template: TemplateDetail; answers: Answer[]; editable: boolean };
+export function RecordAnswers({ record, patient, onExam }: { record: Key; patient: boolean; onExam: () => void }) {
   const path = "/medical_records/" + record + "/answers";
   const [draft, setDraft] = useState<Record<string, string[]>>({});
   const [savedAnswers, setSavedAnswers] = useState<Answer[]>([]);
-  const data = useData(async () => {
-    if (!template) return null;
-    const [detail, answers] = await Promise.all([
-      api<TemplateDetail>("/templates/" + encodeURIComponent(template)), api<Answer[]>(path),
-    ]);
-    return { detail, answers };
-  }, [record, template]);
-  if (!template) return <p className="java-empty">Bệnh án này chưa có biểu mẫu.</p>;
+  const data = useData(() => api<RecordForm>("/medical_records/" + record + "/form"), [record]);
   if (data.error) return <ErrorState error={data.error} retry={data.reload} />;
   if (!data.data) return <Loading />;
-  const { detail, answers } = data.data;
+  const { template: detail, answers, editable } = data.data;
   const sections = sorted(detail.sections);
   const questions = sections.flatMap(section => sorted(section.questions)) as Question[];
   const existing = new Map([...answers, ...savedAnswers].map(answer => [String(answer.question_id), answer]));
@@ -91,20 +94,20 @@ export function RecordAnswers({ record, template, patient, editable, onExam }: {
       <nav className="java-answers-nav" aria-label="Các phần trong phiếu khám">
         {sections.map(section => <a key={section.section_id} href={"#answers-" + section.section_id}>{section.title}</a>)}
       </nav>}
-    {sections.map(section => <AnswerSection key={section.section_id} section={section} path={path} record={record}
+    {sections.map(section => <AnswerSection key={section.section_id} section={section} path={path}
       existing={existing} allQuestions={questions} selected={selected} draft={draft} setDraft={setDraft}
       onSaved={changes => setSavedAnswers(previous => [...previous.filter(answer =>
-        !changes.some(change => String(change.question_id) === String(answer.question_id))), ...changes])} patient={patient}
-      editable={editable && (section.filled_by === "patdoc" || !section.filled_by || section.filled_by === (patient ? "patient" : "doctor"))} />)}
+        !changes.some(change => String(change.question_id) === String(answer.question_id))), ...changes])}
+      editable={editable} />)}
   </section>;
 }
 const hasAnswer = (values: string[]) => values.some(value => String(value).trim());
 
-function AnswerSection({ section, path, record, allQuestions, selected, draft, setDraft, existing, editable, patient, onSaved }: {
-  section: TemplateSection; path: string; record: Key; allQuestions: Question[]; existing: Map<string, Answer>;
+function AnswerSection({ section, path, allQuestions, selected, draft, setDraft, existing, editable, onSaved }: {
+  section: TemplateSection; path: string; allQuestions: Question[]; existing: Map<string, Answer>;
   selected: Record<string, string[]>; draft: Record<string, string[]>;
   setDraft: React.Dispatch<React.SetStateAction<Record<string, string[]>>>;
-  editable: boolean; patient: boolean; onSaved: (answers: Answer[]) => void;
+  editable: boolean; onSaved: (answers: Answer[]) => void;
 }) {
   const action = useAction();
   const [saved, setSaved] = useState(false);
@@ -114,7 +117,7 @@ function AnswerSection({ section, path, record, allQuestions, selected, draft, s
   const answered = visible.filter(q => hasAnswer(answerValues(existing.get(storageId(q))))).length;
   return <section className="java-card java-answer-section" id={"answers-" + section.section_id}>
     <header className="java-answers-section-header"><div><h4>{section.title}</h4>
-      <p className="java-form-meta">{sectionOwner(section.filled_by)}</p></div>
+      {section.description && <p className="java-form-meta">{section.description}</p>}</div>
       <span className="java-answer-progress">{answered}/{visible.length} đã trả lời</span></header>
     <form className="java-form" onSubmit={event => {
       event.preventDefault();
@@ -153,7 +156,8 @@ function AnswerSection({ section, path, record, allQuestions, selected, draft, s
         const required = enabled(question.is_required);
         const capabilities = editable && /^\d+$/.test(key);
         const options = sorted(question.options) as NonNullable<Question["options"]>;
-        const label = (entry: string) => options.find(o => String(o.id ?? o.option_value) === entry)?.option_text ?? entry;
+        const label = (entry: string) => options.find(o => String(o.id ?? o.option_value) === entry)?.option_text
+          ?? (entry === "true" ? "Có" : entry === "false" ? "Không" : entry);
         const name = question.question_text + (required && capabilities ? " *" : "");
         return <div className="java-answer-field" key={key}>
           {!capabilities ? <dl className="java-answer-readonly"><dt>{name}</dt>
@@ -173,7 +177,10 @@ function AnswerSection({ section, path, record, allQuestions, selected, draft, s
           </fieldset> : <label>{name}
             {question.type_question === "textarea" ? <textarea value={values[0] ?? ""} required={required} maxLength={2000}
               rows={3} placeholder={question.placeholder} onChange={e => change([e.target.value])} /> :
-              question.type_question === "select" ? <select value={values[0] ?? ""} required={required}
+              question.type_question === "boolean" ? <select value={values[0] ?? ""} required={required}
+                onChange={event => change([event.target.value])}>
+                <option value="">Chọn câu trả lời</option><option value="true">Có</option><option value="false">Không</option>
+              </select> : question.type_question === "select" ? <select value={values[0] ?? ""} required={required}
                 onChange={event => change([event.target.value])}>
                 <option value="">Chọn câu trả lời</option>
                 {options.map(o => <option key={o.option_value} value={o.id ?? o.option_value}>{o.option_text}</option>)}
@@ -182,8 +189,6 @@ function AnswerSection({ section, path, record, allQuestions, selected, draft, s
                 onChange={e => change([e.target.value])} />}
           </label>}
           {question.help_text && <small>{question.help_text}</small>}
-          {capabilities && patient && enabled(question.allow_image) && !existing.has(key) &&
-            <small>Lưu mô tả của bạn để mở mục đính kèm ảnh.</small>}
         </div>;
       })}
       {!visible.length && <p className="java-empty">Chưa có câu hỏi hiển thị trong phần này.</p>}
@@ -194,25 +199,5 @@ function AnswerSection({ section, path, record, allQuestions, selected, draft, s
       {action.error && <p className="inline-error" role="alert">{action.error}</p>}
       {saved && <p role="status">Đã lưu câu trả lời.</p>}
     </form>
-    {visible.filter(question => enabled(question.allow_image) && existing.has(storageId(question))).map(question =>
-      <details key={storageId(question)}><summary>Ảnh của câu hỏi {question.question_text}</summary>
-        <AnswerImages answer={existing.get(storageId(question))!.answer_id} record={record} editable={editable && patient} />
-      </details>)}
   </section>;
-}
-function AnswerImages({ answer, record, editable }: { answer: Key; record: Key; editable: boolean }) {
-  const path = "/answer-images";
-  const data = useData(() => api<AnswerImage[]>(path + "/" + answer), [answer]);
-  return <div className="java-editor">
-    {data.error ? <ErrorState error={data.error} retry={data.reload} /> : !data.data ? <Loading /> :
-      <div className="java-gallery">{data.data.map(image => <article key={image.answer_image_id}>
-        <ProtectedImage id={image.attachment_id} label="Ảnh đính kèm câu trả lời" />
-        {editable && <RemoveButton path={path + "/" + image.answer_image_id} label="Gỡ ảnh khỏi câu trả lời" onSaved={data.reload} />}
-      </article>)}</div>}
-    {editable && <ImageForm label="Gắn ảnh vào câu trả lời" onUpload={async file => {
-      const image = await uploadAttachment(file, record);
-      await linkUploaded(image.attachment_id, () => send(path, "POST", { answer_id: answer, attachment_id: image.attachment_id }));
-      data.reload();
-    }} />}
-  </div>;
 }

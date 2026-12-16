@@ -26,9 +26,8 @@ public class EndpointPermissionInterceptor implements HandlerInterceptor {
         String token = request.getHeader("Authorization");
         if (token == null || !EndpointPermissionController.managedPath(path)) return true;
         String method = "HEAD".equals(request.getMethod()) ? "GET" : request.getMethod();
-        var rules = jdbc.queryForList("""
-                SELECT permission_id FROM drmayday_endpoint_permissions WHERE method=? AND path_pattern=?
-                """, Long.class, method, path);
+        var rules = jdbc.queryForList("SELECT CAST(mo_ta AS bigint) FROM quyenhan WHERE nhom_quyen=? AND ten_quyen_han=?",
+                Long.class, EndpointPermissionController.RULE_GROUP, EndpointPermissionController.ruleName(method, path));
         if (rules.isEmpty()) return true;
         var actor = auth.requireAccount(token);
         boolean allowed = Boolean.TRUE.equals(jdbc.queryForObject("""

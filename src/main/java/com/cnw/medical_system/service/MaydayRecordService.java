@@ -1,475 +1,564 @@
 package com.cnw.medical_system.service;
 
-import com.cnw.medical_system.entity.HoSoBenhAn;
-import com.cnw.medical_system.exception.ApiContractException;
-import org.springframework.http.HttpStatus;
-import com.cnw.medical_system.repository.BenhNhanRepository;
-import com.cnw.medical_system.repository.NguoiRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeParseException;
-import java.util.List;
-import java.util.Set;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import com.cnw.medical_system.entity.TaiKhoan;
-import com.cnw.medical_system.repository.HoSoBenhAnRepository;
-import com.cnw.medical_system.repository.KetQuaSangLocRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
+/**
+ * Hồ sơ bệnh án trên hosobenhan/phienkham của DB chung.
+ * CAP/MAN: hồ sơ mề đay chuẩn (có bảng con), TUY_CHINH: hồ sơ theo mẫu bệnh án do bác sĩ soạn.
+ * Bác sĩ phụ trách là bác sĩ của phiên khám lần 1; mọi ghi chép lâm sàng do bác sĩ đó thực hiện.
+ */
 @Service
 @RequiredArgsConstructor
 public class MaydayRecordService {
     private static final Set<String> STATES = Set.of("draft", "pending", "in_progress", "completed", "cancelled");
-    private final HoSoBenhAnRepository records;
-    private final BenhNhanRepository patients;
+    private static final String RECORD = """
+            SELECT h.ma_ho_so, h.ma_benh_nhan, p.ho_ten AS patient_name, h.loai_benh_an, h.trang_thai, h.ma_mau_ban_dau,
+                   h.thoi_diem_kham_lan_dau, h.ngay_ket_thuc_dieu_tri_ngoai_tru, h.chan_doan_ban_dau_phong_kham, h.ly_do_huy,
+                   f.ma_bac_si AS doctor_id, d.ho_ten AS doctor_name,
+                   l.ma_phien_kham AS visit_id, l.lan_kham_thu, l.tom_tat_buoi_kham, l.dan_do, l.huong_xu_tri_lan_sau,
+                   l.ngay_hen_tai_kham, COALESCE(l.ma_mau, h.ma_mau_ban_dau) AS form_template, m.ma_code AS template_code,
+                   COALESCE(h.thoi_diem_kham_lan_dau, s.thoi_diem_tao) AS created_at, s.ma_phieu AS classify_id, s.ket_qua_goi_y
+            FROM hosobenhan h
+            JOIN nguoi p ON p.ma_nguoi = h.ma_benh_nhan
+            LEFT JOIN phienkham f ON f.ma_ho_so = h.ma_ho_so AND f.lan_kham_thu = 1
+            LEFT JOIN nguoi d ON d.ma_nguoi = f.ma_bac_si
+            LEFT JOIN LATERAL (SELECT * FROM phienkham v WHERE v.ma_ho_so = h.ma_ho_so ORDER BY v.lan_kham_thu DESC LIMIT 1) l ON true
+            LEFT JOIN maubieu m ON m.ma_mau = COALESCE(l.ma_mau, h.ma_mau_ban_dau)
+            LEFT JOIN LATERAL (SELECT t.ma_phieu, t.thoi_diem_tao, c.ket_qua_goi_y FROM phieutraloi t
+                               JOIN phieuphanloai c ON c.ma_phieu = t.ma_phieu
+                               WHERE t.ma_ho_so = h.ma_ho_so ORDER BY t.ma_phieu DESC LIMIT 1) s ON true
+            """;
+
     private final JdbcTemplate jdbc;
     private final MaydayAuthService auth;
-    private final MaydayAnswerService answers;
-    private final MasterDataStore catalog;
-    private final NguoiRepository people;
-    private final WorkspaceNotificationService notifications;
-    private final KetQuaSangLocRepository screenings;
+    private final DbActor actor;
+    private final TemplateService templates;
+    private final NotificationService notifications;
+    private final ObjectMapper mapper;
+
+    // ---------- tạo, tiếp nhận, hủy ----------
+
+    /**
+     * Bệnh nhân/điều dưỡng mở hồ sơ chờ tiếp nhận; bác sĩ mở hồ sơ thì tiếp nhận luôn.
+     * Có template_id: hồ sơ TUY_CHINH theo mẫu; không có: CAP/MAN theo kết quả sàng lọc hoặc record_type.
+     * template_id "CAP"/"MAN" được hiểu là loại bệnh án (tương thích API cũ, nơi mẫu mang sẵn loại mề đay).
+     */
+    @Transactional
+    public Map<String, Object> create(TaiKhoan user, Map<String, Object> body) {
+        if (auth.isAdmin(user)) throw denied();
+        long patient = auth.isPatient(user) ? user.getNguoi().getMaNguoi() : positive(body.get("patient_id"), "patient_id");
+        Integer exists = jdbc.queryForObject("SELECT count(*) FROM benhnhan WHERE ma_benh_nhan=?", Integer.class, patient);
+        if (exists == null || exists == 0) throw new MaydayApiException("9992", "Không tìm thấy bệnh nhân");
+        act(user);
+
+        Long classify = body.get("classify_id") == null ? null : positive(body.get("classify_id"), "classify_id");
+        String suggested = null;
+        if (classify != null) {
+            List<String> rows = jdbc.queryForList("""
+                    SELECT c.ket_qua_goi_y FROM phieutraloi t JOIN phieuphanloai c ON c.ma_phieu=t.ma_phieu
+                    WHERE t.ma_phieu=? AND t.ma_benh_nhan=? AND t.ma_ho_so IS NULL
+                    """, String.class, classify, patient);
+            if (rows.isEmpty()) throw new MaydayApiException("9992", "Không tìm thấy phiếu sàng lọc chưa dùng của bệnh nhân này");
+            suggested = rows.get(0);
+        }
+        Long template = null;
+        String type;
+        Object templateKey = body.get("template_id");
+        if ("CAP".equals(templateKey) || "MAN".equals(templateKey)) {
+            type = (String) templateKey;
+        } else if (templateKey != null && !String.valueOf(templateKey).isBlank()) {
+            template = templates.usableRecordTemplate(String.valueOf(templateKey), user);
+            type = "TUY_CHINH";
+        } else {
+            type = body.get("record_type") instanceof String value ? value.toUpperCase(Locale.ROOT) : suggested;
+            if (!"CAP".equals(type) && !"MAN".equals(type)) {
+                throw new MaydayApiException("1002", "Chọn mẫu bệnh án hoặc làm sàng lọc để xác định loại mề đay");
+            }
+        }
+        Long id = jdbc.queryForObject("""
+                INSERT INTO hosobenhan (ma_benh_nhan, loai_benh_an, trang_thai, ma_mau_ban_dau) VALUES (?,?,'pending',?)
+                RETURNING ma_ho_so
+                """, Long.class, patient, type, template);
+        if ("CAP".equals(type)) jdbc.update("INSERT INTO benhanmaydaycap (ma_ho_so) VALUES (?)", id);
+        if ("MAN".equals(type)) jdbc.update("INSERT INTO benhanmaydayman (ma_ho_so) VALUES (?)", id);
+        if (classify != null) jdbc.update("UPDATE phieutraloi SET ma_ho_so=? WHERE ma_phieu=?", id, classify);
+        if (auth.isDoctor(user)) return accept(id, user);
+        return view(load(id), user);
+    }
+
+    /** Bác sĩ nhận hồ sơ chờ: tạo phiên khám lần 1 và chốt phiếu phân loại nếu có. */
+    @Transactional
+    public Map<String, Object> accept(long id, TaiKhoan user) {
+        if (!auth.isDoctor(user)) throw denied();
+        Map<String, Object> row = lock(id);
+        if (!"pending".equals(row.get("trang_thai")) && !"draft".equals(row.get("trang_thai"))) {
+            throw new MaydayApiException("1010", "Hồ sơ không ở trạng thái chờ tiếp nhận");
+        }
+        act(user);
+        long doctor = user.getNguoi().getMaNguoi();
+        Integer staff = jdbc.queryForObject("SELECT count(*) FROM nhanvien WHERE ma_nhan_vien=?", Integer.class, doctor);
+        if (staff == null || staff == 0) {
+            throw new MaydayApiException("1009", "Tài khoản bác sĩ chưa được gán chi nhánh, không thể tiếp nhận");
+        }
+        String type = (String) row.get("loai_benh_an");
+        Long visit = jdbc.queryForObject("""
+                INSERT INTO phienkham (ma_ho_so, ma_bac_si, ma_phong_kham, loai_benh_an, ngay_kham, lan_kham_thu, ma_mau)
+                VALUES (?, ?, (SELECT ma_phong_kham FROM nhanvien WHERE ma_nhan_vien=?), ?, CURRENT_DATE, 1, ?)
+                RETURNING ma_phien_kham
+                """, Long.class, id, doctor, doctor, type, row.get("ma_mau_ban_dau"));
+        subtypeVisit(type, visit);
+        jdbc.update("""
+                UPDATE hosobenhan SET trang_thai='in_progress', thoi_diem_kham_lan_dau=now(),
+                       ngay_bat_dau_dieu_tri_ngoai_tru=CURRENT_DATE
+                WHERE ma_ho_so=?
+                """, id);
+        jdbc.queryForList("""
+                SELECT fn_xac_nhan_phan_loai(t.ma_phieu, t.ma_ho_so, ?)::text FROM phieutraloi t
+                JOIN phieuphanloai c ON c.ma_phieu=t.ma_phieu
+                WHERE t.ma_ho_so=? AND c.ma_nguoi_xac_nhan IS NULL
+                """, doctor, id);
+        notifications.recordEvent(((Number) row.get("ma_benh_nhan")).longValue(), id,
+                "Bệnh án BA-" + id + " đã được bác sĩ tiếp nhận");
+        return view(load(id), user);
+    }
 
     @Transactional
-    public Map<String, Object> create(TaiKhoan actor, Map<String, Object> body) {
-        Object suppliedTemplate = body.get("template_id");
-        if (suppliedTemplate == null) throw error("1002", "Thiếu template_id");
-        if (!(suppliedTemplate instanceof String templateId)) throw error("1003", "template_id sai kiểu dữ liệu");
-        if (!templateId.matches("[a-zA-Z0-9_-]{1,50}")) throw error("1004", "template_id không hợp lệ");
-        if (auth.isAdmin(actor)) throw denied();
+    public Map<String, Object> cancel(long id, String status, TaiKhoan user) {
+        if (!"cancelled".equals(status)) throw new MaydayApiException("1004", "Chỉ hỗ trợ chuyển sang cancelled");
+        Map<String, Object> row = lock(id);
+        if ("cancelled".equals(row.get("trang_thai")) && auth.isAdmin(user)) return view(load(id), user);
+        if (Set.of("completed", "cancelled").contains(row.get("trang_thai"))) throw new MaydayApiException("1010", "Hồ sơ đã đóng");
+        boolean owner = auth.isPatient(user) && same(row.get("ma_benh_nhan"), user) && "pending".equals(row.get("trang_thai"));
+        if (!owner && !auth.isAdmin(user) && !assigned(row, user)) throw denied();
+        act(user);
+        jdbc.queryForObject("SELECT fn_huy_ho_so(?, ?, ?)", Boolean.class, id, user.getNguoi().getMaNguoi(), "Hủy trên DrMayDay");
+        return view(load(id), user);
+    }
 
-        boolean staff = auth.isStaff(actor);
-        long patientId = actor.getNguoi().getMaNguoi();
-        Object requestedPatient = body.get("patient_id");
-        if (requestedPatient != null && !(requestedPatient instanceof Byte || requestedPatient instanceof Short
-                || requestedPatient instanceof Integer || requestedPatient instanceof Long)) {
-            throw error("1003", "patient_id sai kiểu dữ liệu");
-        }
-        if (staff) {
-            if (requestedPatient == null) throw error("1002", "Thiếu patient_id");
-            patientId = ((Number) requestedPatient).longValue();
-            if (patientId <= 0) throw error("1004", "patient_id không hợp lệ");
-        }
-        var patient = patients.findById(patientId).orElse(null);
-        if (hasStaffAccount(patientId)) throw error("1004", "Tài khoản không phải là bệnh nhân");
-        if (patient == null) {
-            throw people.existsById(patientId) ? error("1004", "Tài khoản không phải là bệnh nhân")
-                    : error("9992", "Không tìm thấy bệnh nhân");
-        }
-        JsonNode template = catalog.find("templates", templateId);
-        if (template == null || Set.of("0", "false").contains(template.path("is_active").asText())) {
-            throw error("9992", "Không tìm thấy biểu mẫu đang hoạt động");
-        }
+    // ---------- đọc ----------
 
-        var screening = java.util.Optional.<com.cnw.medical_system.entity.KetQuaSangLoc>empty();
-        if (body.get("classify_id") != null) {
-            if (!(body.get("classify_id") instanceof Integer || body.get("classify_id") instanceof Long)) {
-                throw error("1003", "classify_id phải là số nguyên");
+    /** Chi tiết đầy đủ khi có quyền xem nội dung lâm sàng; ném 1009 nếu không. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> get(Long id, TaiKhoan user) {
+        Map<String, Object> row = load(id);
+        if (!clinical(row, user)) throw denied();
+        return data(row, true);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean canRead(Long id, TaiKhoan user) {
+        if (id == null) return false;
+        List<Map<String, Object>> rows = jdbc.queryForList(RECORD + " WHERE h.ma_ho_so=?", id);
+        return !rows.isEmpty() && clinical(rows.get(0), user);
+    }
+
+    /** Nhân viên xem được thông tin hàng đợi; nội dung lâm sàng chỉ cho bệnh nhân và bác sĩ phụ trách. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> queueDetail(long id, TaiKhoan user) {
+        return view(load(id), user);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> list(TaiKhoan user, int page, int limit, String status, Long patient, String type, String keyword) {
+        if (auth.isPatient(user)) patient = user.getNguoi().getMaNguoi();
+        List<Object> args = new ArrayList<>();
+        StringBuilder where = new StringBuilder(" WHERE true");
+        if (auth.isDoctor(user)) {
+            where.append(" AND (f.ma_bac_si=? OR (h.trang_thai='pending' AND f.ma_phien_kham IS NULL))");
+            args.add(user.getNguoi().getMaNguoi());
+        } else if (auth.isNurse(user)) {
+            where.append(" AND h.trang_thai='pending'");
+        }
+        if (patient != null) {
+            where.append(" AND h.ma_benh_nhan=?");
+            args.add(patient);
+        }
+        List<String> states = split(status);
+        if (!states.isEmpty()) {
+            if (!STATES.containsAll(states)) throw new MaydayApiException("1004", "Trạng thái không hợp lệ");
+            where.append(" AND h.trang_thai = ANY (?)");
+            args.add(states.toArray(String[]::new));
+        }
+        List<String> types = split(type).stream().map(value -> value.toUpperCase(Locale.ROOT)).toList();
+        if (!types.isEmpty()) {
+            where.append(" AND h.loai_benh_an = ANY (?)");
+            args.add(types.toArray(String[]::new));
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String clean = keyword.strip();
+            where.append(" AND (strpos(lower(p.ho_ten), lower(?)) > 0 OR lower('ba-' || h.ma_ho_so)=lower(?) OR CAST(h.ma_ho_so AS text)=?)");
+            args.addAll(List.of(clean, clean, clean));
+        }
+        Long total = jdbc.queryForObject("SELECT count(*) FROM (" + RECORD + where + ") x", Long.class, args.toArray());
+        args.add(limit);
+        args.add((long) (page - 1) * limit);
+        List<Map<String, Object>> items = jdbc.queryForList(RECORD + where + " ORDER BY h.ma_ho_so DESC LIMIT ? OFFSET ?",
+                args.toArray()).stream().map(row -> view(row, user)).toList();
+        return Map.of("items", items, "total", total, "page", page, "limit", limit);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> history(long patient, TaiKhoan user) {
+        if (auth.isPatient(user) && patient != user.getNguoi().getMaNguoi()) throw denied();
+        if (!auth.isPatient(user) && !auth.isStaff(user)) throw denied();
+        return jdbc.queryForList(RECORD + " WHERE h.ma_benh_nhan=? ORDER BY h.ma_ho_so DESC", patient).stream()
+                .map(row -> view(row, user)).toList();
+    }
+
+    // ---------- phiên khám ----------
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> visits(long id, TaiKhoan user) {
+        get(id, user);
+        return jdbc.queryForList("""
+                SELECT v.ma_phien_kham AS id, v.lan_kham_thu AS number, v.ngay_kham AS visit_date, v.ma_bac_si AS doctor_id,
+                       n.ho_ten AS doctor_name, v.tom_tat_buoi_kham AS summary, v.dan_do AS instructions,
+                       v.huong_xu_tri_lan_sau AS next_plan, v.ngay_hen_tai_kham AS follow_up_date,
+                       COALESCE(m.chan_doan_tai_kham, CASE WHEN v.lan_kham_thu=1 THEN h.chan_doan_ban_dau_phong_kham END) AS diagnosis
+                FROM phienkham v JOIN nguoi n ON n.ma_nguoi=v.ma_bac_si JOIN hosobenhan h ON h.ma_ho_so=v.ma_ho_so
+                LEFT JOIN phienkhamman m ON m.ma_phien_kham=v.ma_phien_kham
+                WHERE v.ma_ho_so=? ORDER BY v.lan_kham_thu DESC
+                """, id);
+    }
+
+    /** Ghi nội dung phiên khám mới nhất. */
+    @Transactional
+    public Map<String, Object> examine(long id, TaiKhoan user, Map<String, Object> body) {
+        Map<String, Object> row = writable(id, user);
+        writeNotes(row, ((Number) row.get("visit_id")).longValue(), body);
+        return Map.of("visit_id", row.get("visit_id"));
+    }
+
+    /** Tái khám: phiên mới lan_kham_thu+1 của bác sĩ phụ trách. */
+    @Transactional
+    public Map<String, Object> followUp(long id, TaiKhoan user, Map<String, Object> body) {
+        Map<String, Object> row = writable(id, user);
+        String type = (String) row.get("loai_benh_an");
+        Long template = null;
+        if ("TUY_CHINH".equals(type)) {
+            template = jdbc.query("""
+                    SELECT n.ma_mau FROM maubieu o
+                    JOIN maubieu n ON n.ma_code=o.ma_code AND n.trang_thai='DANG_DUNG' AND n.loai_mau='BENH_AN'
+                    WHERE o.ma_mau=? ORDER BY n.phien_ban DESC LIMIT 1
+                    """, (rs, n) -> rs.getLong(1), row.get("ma_mau_ban_dau")).stream().findFirst()
+                    .orElseThrow(() -> new MaydayApiException("1010", "Mẫu bệnh án của hồ sơ đã ngừng dùng; không mở phiên tái khám được"));
+        }
+        long doctor = user.getNguoi().getMaNguoi();
+        Long visit = jdbc.queryForObject("""
+                INSERT INTO phienkham (ma_ho_so, ma_bac_si, ma_phong_kham, loai_benh_an, ngay_kham, lan_kham_thu, ma_mau)
+                VALUES (?, ?, (SELECT ma_phong_kham FROM nhanvien WHERE ma_nhan_vien=?), ?, CURRENT_DATE,
+                        (SELECT max(lan_kham_thu) + 1 FROM phienkham WHERE ma_ho_so=?), ?)
+                RETURNING ma_phien_kham
+                """, Long.class, id, doctor, doctor, type, id, template);
+        subtypeVisit(type, visit);
+        writeNotes(row, visit, body);
+        return Map.of("visit_id", visit);
+    }
+
+    @Transactional
+    public Map<String, Object> complete(long id, TaiKhoan user, Map<String, Object> body) {
+        Map<String, Object> row = writable(id, user);
+        if (body != null && !body.isEmpty()) writeNotes(row, ((Number) row.get("visit_id")).longValue(), body);
+        jdbc.update("UPDATE hosobenhan SET trang_thai='completed', ngay_ket_thuc_dieu_tri_ngoai_tru=CURRENT_DATE WHERE ma_ho_so=?", id);
+        notifications.recordEvent(((Number) row.get("ma_benh_nhan")).longValue(), id, "Bệnh án BA-" + id + " đã hoàn tất");
+        return Map.of("visit_id", row.get("visit_id"));
+    }
+
+    // ---------- phiếu bệnh án theo mẫu (TUY_CHINH) ----------
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> form(long id, TaiKhoan user) {
+        Map<String, Object> row = load(id);
+        if (!clinical(row, user)) throw denied();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("template", row.get("form_template") == null ? null
+                : templates.detailOf(((Number) row.get("form_template")).longValue(), user));
+        data.put("answers", answers(row));
+        data.put("editable", editable(row, user));
+        return data;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listAnswers(long id, TaiKhoan user) {
+        Map<String, Object> row = load(id);
+        if (!clinical(row, user)) throw denied();
+        return answers(row);
+    }
+
+    /** Lưu câu trả lời vào phiếu của phiên khám mới nhất (DB chỉ cho bác sĩ của phiên ghi). */
+    @Transactional
+    public Map<String, Object> saveAnswers(long id, TaiKhoan user, Map<String, Object> body) {
+        Map<String, Object> row = writable(id, user);
+        if (!"TUY_CHINH".equals(row.get("loai_benh_an"))) {
+            throw new MaydayApiException("1010", "Hồ sơ mề đay chuẩn không dùng phiếu theo mẫu");
+        }
+        if (!(body.get("answers") instanceof List<?> list) || list.isEmpty()) throw new MaydayApiException("1002", "Thiếu answers");
+        long visit = ((Number) row.get("visit_id")).longValue();
+        Long form = jdbc.query("SELECT ma_phieu FROM phieutraloi WHERE ma_phien_kham=?", (rs, n) -> rs.getLong(1), visit)
+                .stream().findFirst().orElse(null);
+        if (form == null) {
+            form = jdbc.queryForObject("""
+                    INSERT INTO phieutraloi (ma_mau, ma_benh_nhan, ma_ho_so, ma_nguoi_tra_loi, ma_phien_kham)
+                    SELECT ma_mau, ?, ?, ?, ma_phien_kham FROM phienkham WHERE ma_phien_kham=? RETURNING ma_phieu
+                    """, Long.class, row.get("ma_benh_nhan"), id, user.getNguoi().getMaNguoi(), visit);
+        }
+        Map<String, Object> values = new LinkedHashMap<>();
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> answer)) throw new MaydayApiException("1003", "Mỗi câu trả lời phải là object");
+            Map<String, Object> question = question(form, answer.get("question_id"));
+            values.put((String) question.get("ma_code"), value(question, answer));
+        }
+        jdbc.queryForObject("SELECT fn_luu_cau_tra_loi(?, ?::jsonb)", Integer.class, form, json(values));
+        return Map.of("answers", answers(load(id)));
+    }
+
+    // ---------- nội bộ ----------
+
+    private List<Map<String, Object>> answers(Map<String, Object> row) {
+        if (row.get("visit_id") == null) return List.of();
+        return jdbc.query("""
+                SELECT c.ma_cau_tra_loi, c.ma_cau_hoi, q.loai_cau_hoi, c.gia_tri_chu, c.gia_tri_so, c.gia_tri_ngay,
+                       c.gia_tri_co_khong, c.ma_lua_chon,
+                       (SELECT array_agg(x.ma_lua_chon::text) FROM cautraloiluachon x WHERE x.ma_cau_tra_loi=c.ma_cau_tra_loi) AS nhieu
+                FROM phieutraloi t JOIN cautraloi c ON c.ma_phieu=t.ma_phieu JOIN cauhoi q ON q.ma_cau_hoi=c.ma_cau_hoi
+                WHERE t.ma_phien_kham=?
+                """, (rs, n) -> {
+            Map<String, Object> answer = new LinkedHashMap<>();
+            answer.put("answer_id", rs.getLong("ma_cau_tra_loi"));
+            answer.put("question_id", String.valueOf(rs.getLong("ma_cau_hoi")));
+            switch (rs.getString("loai_cau_hoi")) {
+                case "CHON_MOT" -> answer.put("question_option_id", rs.getLong("ma_lua_chon"));
+                case "CHON_NHIEU" -> answer.put("answer_value", Map.of("values",
+                        rs.getArray("nhieu") == null ? List.of() : Arrays.asList((String[]) rs.getArray("nhieu").getArray())));
+                case "SO" -> answer.put("answer_text", rs.getBigDecimal("gia_tri_so") == null ? null
+                        : rs.getBigDecimal("gia_tri_so").stripTrailingZeros().toPlainString());
+                case "NGAY" -> answer.put("answer_text", rs.getString("gia_tri_ngay"));
+                case "CO_KHONG" -> answer.put("answer_text", rs.getObject("gia_tri_co_khong") == null ? null
+                        : String.valueOf(rs.getBoolean("gia_tri_co_khong")));
+                default -> answer.put("answer_text", rs.getString("gia_tri_chu"));
             }
-            long screeningId = ((Number) body.get("classify_id")).longValue();
-            long owner = patientId;
-            screening = screenings.findById(screeningId)
-                    .filter(value -> value.getBenhNhan() != null
-                            && value.getBenhNhan().getMaBenhNhan().equals(owner));
-            if (screening.isEmpty()) throw error("9992", "Không tìm thấy sàng lọc của bệnh nhân này");
+            return answer;
+        }, row.get("visit_id"));
+    }
+
+    private Map<String, Object> question(long form, Object key) {
+        String id = key == null ? "" : String.valueOf(key);
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT q.ma_cau_hoi, q.ma_code, q.loai_cau_hoi FROM phieutraloi t JOIN cauhoi q ON q.ma_mau=t.ma_mau
+                WHERE t.ma_phieu=? AND (CAST(q.ma_cau_hoi AS text)=? OR q.ma_code=?)
+                """, form, id, id);
+        if (rows.isEmpty()) throw new MaydayApiException("9992", "Câu hỏi " + id + " không thuộc mẫu của hồ sơ");
+        return rows.get(0);
+    }
+
+    /** Đổi câu trả lời từ giao diện (mã lựa chọn số hoặc mã chữ) sang giá trị fn_luu_cau_tra_loi nhận. */
+    private Object value(Map<String, Object> question, Map<?, ?> answer) {
+        long questionId = ((Number) question.get("ma_cau_hoi")).longValue();
+        String type = (String) question.get("loai_cau_hoi");
+        if ("CHON_NHIEU".equals(type)) {
+            Object raw = answer.get("answer_value") instanceof Map<?, ?> wrapped ? wrapped.get("values") : answer.get("answer_value");
+            if (!(raw instanceof List<?> values)) throw new MaydayApiException("1003", "Câu chọn nhiều cần danh sách lựa chọn");
+            if (values.isEmpty()) return null;
+            return values.stream().map(value -> option(questionId, value)).toList();
         }
-
-        String complaint = optionalText(body.get("chief_complaint"), "Mô tả triệu chứng");
-        boolean doctor = auth.isDoctor(actor);
-        boolean acute = "CAP".equals(template.path("record_type").asText());
-        HoSoBenhAn record = records.saveAndFlush(HoSoBenhAn.builder()
-                .benhNhan(patient)
-                .bacSi(doctor ? actor.getNguoi() : null)
-                .maNguoiTao(actor.getNguoi().getMaNguoi())
-                .loaiBenhAn(acute ? "CAP" : "MAN")
-                .maBieuMau(templateId)
-                .ketQuaSangLoc(screening.orElse(null))
-                .lyDoKham(complaint)
-                .thoiDiemTiepNhan(doctor ? LocalDateTime.now() : null)
-                .trangThai(doctor ? "in_progress" : "pending")
-                .build());
-        jdbc.update(acute ? "INSERT INTO benhanmaydaycap (ma_ho_so) VALUES (?)"
-                : "INSERT INTO benhanmaydayman (ma_ho_so) VALUES (?)", record.getMaHoSo());
-        if (body.containsKey("answers")) answers.saveAnswers(record.getMaHoSo(), actor, body);
-        if (doctor) notifications.recordEvent(patientId, record.getMaHoSo(), "Bệnh án đã được tiếp nhận");
-        return canRead(record, actor) ? recordData(record) : queueData(record);
+        if ("CHON_MOT".equals(type)) {
+            Object raw = answer.get("question_option_id") != null ? answer.get("question_option_id") : answer.get("answer_text");
+            return raw == null || String.valueOf(raw).isBlank() ? null : option(questionId, raw);
+        }
+        Object raw = answer.get("answer_text");
+        String text = raw == null ? "" : String.valueOf(raw).strip();
+        if (text.isEmpty()) return null;
+        if (text.length() > 2000) throw new MaydayApiException("1004", "Câu trả lời quá dài");
+        return switch (type) {
+            case "SO" -> {
+                try {
+                    yield new BigDecimal(text);
+                } catch (NumberFormatException e) {
+                    throw new MaydayApiException("1004", "Câu trả lời phải là số");
+                }
+            }
+            case "CO_KHONG" -> Set.of("true", "1", "co", "có").contains(text.toLowerCase(Locale.ROOT));
+            case "NGAY" -> {
+                try {
+                    yield LocalDate.parse(text).toString();
+                } catch (Exception e) {
+                    throw new MaydayApiException("1004", "Ngày không hợp lệ");
+                }
+            }
+            default -> text;
+        };
     }
 
-    @Transactional(readOnly = true)
-    public Map<String, Object> get(Long id, TaiKhoan actor) {
-        HoSoBenhAn record = records.findById(id)
-                .orElseThrow(() -> new MaydayApiException("9992", "Không tìm thấy hồ sơ bệnh án"));
-        verifyAccess(record, actor);
-        return recordData(record);
+    private String option(long question, Object value) {
+        String key = String.valueOf(value);
+        return jdbc.query("SELECT ma_code FROM luachon WHERE ma_cau_hoi=? AND (CAST(ma_lua_chon AS text)=? OR ma_code=?)",
+                        (rs, n) -> rs.getString(1), question, key, key).stream().findFirst()
+                .orElseThrow(() -> new MaydayApiException("1004", "Lựa chọn không thuộc câu hỏi"));
     }
 
-    @Transactional(readOnly = true)
-    public Map<String, Object> queueDetail(Long id, TaiKhoan actor) {
-        var record = records.findById(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
-        if (canRead(record, actor)) return recordData(record);
-        if (auth.isAdmin(actor) || (auth.isStaff(actor) && unassigned(record))) return queueData(record);
+    private void writeNotes(Map<String, Object> row, long visit, Map<String, Object> body) {
+        String examination = text(body, "examination", 4000);
+        String instructions = text(body, "instructions", 4000);
+        String plan = text(body, "next_plan", 4000);
+        LocalDate followUp = date(body == null ? null : body.get("follow_up_date"));
+        jdbc.update("""
+                UPDATE phienkham SET tom_tat_buoi_kham=COALESCE(?, tom_tat_buoi_kham), dan_do=COALESCE(?, dan_do),
+                       huong_xu_tri_lan_sau=COALESCE(?, huong_xu_tri_lan_sau), ngay_hen_tai_kham=?
+                WHERE ma_phien_kham=?
+                """, examination, instructions, plan, followUp, visit);
+        String diagnosis = text(body, "diagnosis", 4000);
+        if (diagnosis == null) return;
+        Boolean first = jdbc.queryForObject("SELECT lan_kham_thu=1 FROM phienkham WHERE ma_phien_kham=?", Boolean.class, visit);
+        if (Boolean.TRUE.equals(first) || !"MAN".equals(row.get("loai_benh_an"))) {
+            jdbc.update("UPDATE hosobenhan SET chan_doan_ban_dau_phong_kham=? WHERE ma_ho_so=?", diagnosis, row.get("ma_ho_so"));
+        } else {
+            jdbc.update("UPDATE phienkhamman SET chan_doan_tai_kham=? WHERE ma_phien_kham=?", diagnosis, visit);
+        }
+    }
+
+    private void subtypeVisit(String type, long visit) {
+        if ("CAP".equals(type)) jdbc.update("INSERT INTO phienkhamcap (ma_phien_kham) VALUES (?)", visit);
+        if ("MAN".equals(type)) jdbc.update("INSERT INTO phienkhamman (ma_phien_kham) VALUES (?)", visit);
+    }
+
+    /** Hồ sơ đang khám mà người dùng là bác sĩ phụ trách; đặt định danh cho trigger. */
+    Map<String, Object> writable(long id, TaiKhoan user) {
+        Map<String, Object> row = lock(id);
+        if (!assigned(row, user)) throw denied();
+        if (!"in_progress".equals(row.get("trang_thai"))) throw new MaydayApiException("1010", "Hồ sơ không ở trạng thái đang khám");
+        act(user);
+        return row;
+    }
+
+    private Map<String, Object> lock(long id) {
+        List<Long> found = jdbc.query("SELECT ma_ho_so FROM hosobenhan WHERE ma_ho_so=? FOR UPDATE", (rs, n) -> rs.getLong(1), id);
+        if (found.isEmpty()) throw missing();
+        return load(id);
+    }
+
+    private Map<String, Object> load(long id) {
+        List<Map<String, Object>> rows = jdbc.queryForList(RECORD + " WHERE h.ma_ho_so=?", id);
+        if (rows.isEmpty()) throw missing();
+        return rows.get(0);
+    }
+
+    private boolean editable(Map<String, Object> row, TaiKhoan user) {
+        return assigned(row, user) && "in_progress".equals(row.get("trang_thai"));
+    }
+
+    private boolean assigned(Map<String, Object> row, TaiKhoan user) {
+        return auth.isDoctor(user) && row.get("doctor_id") != null && same(row.get("doctor_id"), user);
+    }
+
+    private boolean clinical(Map<String, Object> row, TaiKhoan user) {
+        if (auth.isPatient(user)) return same(row.get("ma_benh_nhan"), user);
+        return assigned(row, user);
+    }
+
+    private Map<String, Object> view(Map<String, Object> row, TaiKhoan user) {
+        if (clinical(row, user)) return data(row, true);
+        if (auth.isStaff(user)) return data(row, false);
         throw denied();
     }
 
-    @Transactional(readOnly = true)
-    public boolean canRead(Long id, TaiKhoan actor) {
-        return records.findById(id).filter(row -> !row.isDuLieuKiemThu() && canRead(row, actor)).isPresent();
-    }
-
-    private boolean unassigned(HoSoBenhAn record) {
-        return record.getBacSi() == null && "pending".equals(record.getTrangThai());
-    }
-
-    private Map<String, Object> queueData(HoSoBenhAn record) {
-        var data = recordData(record);
-        for (String field : List.of("chief_complaint", "examination", "diagnosis", "instructions", "follow_up_date", "template_id")) {
-            data.remove(field);
-        }
-        data.put("clinical_access", false);
-        return data;
-    }
-
-    @Transactional(readOnly = true)
-    public Map<String, Object> summary(Long id, TaiKhoan actor) {
-        var record = records.findById(id).orElseThrow(this::missing);
-        verifyAccess(record, actor);
-        var result = recordData(record);
-        result.remove("instructions");
-        return result;
-    }
-
-    @Transactional(readOnly = true)
-    public Map<String, Object> list(TaiKhoan actor, int page, int limit, String status, Long patientId,
-            String type, String keyword) {
-        if (!auth.isStaff(actor)) throw denied();
-        var statuses = status == null ? List.<String>of() : List.of(status.split(",", -1));
-        var types = type == null ? List.<String>of() : List.of(type.split(",", -1));
-        if (page < 1 || limit < 1 || limit > 100 || (patientId != null && patientId < 1)
-                || !STATES.containsAll(statuses)
-                || !Set.of("CAP", "MAN").containsAll(types)
-                || (keyword != null && keyword.length() > 100)) {
-            throw error("1004", "Tham số bộ lọc không hợp lệ");
-        }
-        String search = keyword == null ? "" : keyword.strip().toLowerCase(java.util.Locale.ROOT);
-        String quoted = "%" + search.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
-        Long recordNumber = search.matches("(?:ba-)?[0-9]{1,18}")
-                ? Long.valueOf(search.replaceFirst("^ba-", "")) : null;
-        Specification<HoSoBenhAn> filters = (root, query, builder) -> {
-            var patient = root.get("benhNhan");
-            var keywordMatch = builder.conjunction();
-            if (recordNumber != null) {
-                keywordMatch = builder.equal(root.get("maHoSo"), recordNumber);
-            } else if (!search.isEmpty()) {
-                keywordMatch = builder.like(builder.lower(patient.get("nguoi").get("hoTen")), quoted, '!');
-            }
-            var doctor = root.join("bacSi", jakarta.persistence.criteria.JoinType.LEFT).get("maNguoi");
-            var queue = builder.and(builder.isNull(doctor), builder.equal(root.get("trangThai"), "pending"));
-            var scope = auth.isAdmin(actor) ? builder.conjunction() : auth.isDoctor(actor)
-                    ? builder.or(queue, builder.equal(doctor, actor.getNguoi().getMaNguoi())) : queue;
-            return builder.and(scope, builder.isFalse(root.get("duLieuKiemThu")),
-                    statuses.isEmpty() ? builder.conjunction() : root.get("trangThai").in(statuses),
-                    types.isEmpty() ? builder.conjunction() : root.get("loaiBenhAn").in(types),
-                    patientId == null ? builder.conjunction() : builder.equal(patient.get("maBenhNhan"), patientId),
-                    keywordMatch);
-        };
-        var result = records.findAll(filters, PageRequest.of(page - 1, limit,
-                Sort.by(Sort.Direction.DESC, "thoiDiemTao", "maHoSo")));
-        return Map.of("items", result.getContent().stream().map(row -> canRead(row, actor) ? recordData(row) : queueData(row)).toList(),
-                "total", result.getTotalElements(), "total_records", result.getTotalElements(), "page", page, "limit", limit);
-    }
-
-    @Transactional(readOnly = true)
-    public List<Map<String, Object>> history(Long patientId, TaiKhoan actor) {
-        if (!patients.existsById(patientId) || hasStaffAccount(patientId)) throw error("9992", "Không tìm thấy bệnh nhân");
-        if (!auth.isStaff(actor) && !actor.getNguoi().getMaNguoi().equals(patientId)) throw denied();
-        return records.findByBenhNhan_MaBenhNhanAndDuLieuKiemThuFalseOrderByThoiDiemTaoDesc(patientId)
-                .stream().filter(row -> canRead(row, actor)).map(this::recordData).toList();
-    }
-
-    @Transactional
-    public Map<String, Object> accept(Long id, TaiKhoan doctor) {
-        if (!auth.isDoctor(doctor)) throw denied();
-        var record = records.findForUpdate(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
-        if (!unassigned(record)) {
-            throw error(closed(record) ? "1004" : "1010", "Hồ sơ không thể tiếp nhận");
-        }
-        record.setBacSi(doctor.getNguoi());
-        record.setTrangThai("in_progress");
-        record.setThoiDiemTiepNhan(LocalDateTime.now());
-        notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id, "Bệnh án đã được tiếp nhận");
-        return recordData(record);
-    }
-
-    @Transactional
-    public Map<String, Object> finish(Long id, String status, Object instructions, TaiKhoan actor) {
-        if (!auth.isDoctor(actor)) throw denied();
-        if (!Set.of("completed", "cancelled").contains(status)) throw error("1004", "status không hợp lệ");
-        if (instructions != null && !(instructions instanceof String)) throw error("1003", "instructions sai kiểu dữ liệu");
-        if (instructions instanceof String text && (text.length() > 5000 || text.matches("(?s).*<[^>]+>.*"))) {
-            throw error("1004", "instructions không hợp lệ");
-        }
-        var record = records.findForUpdate(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
-        if (closed(record)) throw error("1010", "Hồ sơ đã đóng");
-        if (!"in_progress".equals(record.getTrangThai())) throw error("1004", "Hồ sơ chưa được tiếp nhận");
-        if (!assigned(record, actor)) throw denied();
-        record.setTrangThai(status);
-        record.setHuongXuTri((String) instructions);
-        record.setThoiDiemHoanThanh("completed".equals(status) ? LocalDateTime.now() : null);
-        notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id,
-                "completed".equals(status) ? "Bệnh án đã hoàn tất" : "Bệnh án đã được hủy");
-        return recordData(record);
-    }
-
-    @Transactional
-    public Map<String, Object> cancel(Long id, String status, TaiKhoan actor) {
-        if (!"cancelled".equals(status)) throw error("1004", "status chỉ có thể là cancelled");
-        var record = records.findForUpdate(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
-        if (closed(record)) throw error("1010", "Hồ sơ đã đóng");
-        if (!auth.isAdmin(actor)) {
-            if (auth.isDoctor(actor)) {
-                if (!assigned(record, actor)) throw denied();
-            } else {
-                verifyAccess(record, actor);
-                if (auth.isStaff(actor)) throw denied();
-                if ("in_progress".equals(record.getTrangThai())) throw error("1004", "Hồ sơ đang được điều trị");
-            }
-        }
-        record.setTrangThai("cancelled");
-        record.setThoiDiemHoanThanh(null);
-        notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id, "Bệnh án đã được hủy");
-        return canRead(record, actor) ? recordData(record) : queueData(record);
-    }
-
-    @Transactional
-    public void delete(Long id, TaiKhoan actor) {
-        HoSoBenhAn record = records.findById(id)
-                .orElseThrow(() -> new MaydayApiException("9992", "Không tìm thấy hồ sơ bệnh án"));
-        if (!auth.isAdmin(actor)) throw denied();
-
-        jdbc.update("DELETE FROM mayday_answer_images WHERE answer_id IN (SELECT answer_id FROM mayday_medical_record_answers WHERE medical_record_id = ?)", id);
-        jdbc.update("DELETE FROM mayday_medical_record_answers WHERE medical_record_id = ?", id);
-        jdbc.update("DELETE FROM nhatkyuashangngay WHERE ma_ho_so_man = ?", id);
-        jdbc.update("DELETE FROM anhchuptonthuong WHERE ma_dot_ton_thuong_da IN (SELECT ma_dot_ton_thuong_da FROM dottonthuongda WHERE ma_ho_so_man = ?)", id);
-        jdbc.update("DELETE FROM anhchuptonthuong WHERE ma_vi_tri_ton_thuong IN (SELECT v.ma_vi_tri_ton_thuong FROM vitritonthuong v JOIN dottonthuongda e ON e.ma_dot_ton_thuong_da = v.ma_dot_ton_thuong_da WHERE e.ma_ho_so_man = ?)", id);
-        jdbc.update("DELETE FROM vitritonthuong WHERE ma_dot_ton_thuong_da IN (SELECT ma_dot_ton_thuong_da FROM dottonthuongda WHERE ma_ho_so_man = ?)", id);
-        jdbc.update("DELETE FROM dottonthuongda WHERE ma_ho_so_man = ?", id);
-        jdbc.update("DELETE FROM tepdinhkem WHERE ma_ho_so = ?", id);
-        jdbc.update("CAP".equals(record.getLoaiBenhAn()) ? "DELETE FROM benhanmaydaycap WHERE ma_ho_so = ?"
-                : "DELETE FROM benhanmaydayman WHERE ma_ho_so = ?", id);
-        records.delete(record);
-    }
-
-    @Transactional
-    public Map<String, Object> saveExamination(Long id, TaiKhoan actor, Map<String, Object> values) {
-        return saveVisit(id, actor, values, false, false);
-    }
-
-    @Transactional
-    public Map<String, Object> startFollowUp(Long id, TaiKhoan actor, Map<String, Object> values) {
-        return saveVisit(id, actor, values, true, false);
-    }
-
-    @Transactional
-    public Map<String, Object> completeConsultation(Long id, TaiKhoan actor, Map<String, Object> values) {
-        return saveVisit(id, actor, values, false, true);
-    }
-
-    private record Visit(Long id, Long doctorId, int number, LocalDate date, String summary) {}
-
-    private Map<String, Object> saveVisit(Long id, TaiKhoan actor, Map<String, Object> values, boolean followUp, boolean complete) {
-        var record = assignedOpenRecord(id, actor);
-        var latest = latestVisit(id);
-        long doctorId = actor.getNguoi().getMaNguoi();
-        boolean ownsLatest = latest != null && latest.doctorId().equals(doctorId);
-
-        assertExpectedVisit(values, ownsLatest ? latest.id() : null);
-        if (followUp) {
-            if (ownsLatest ? latest.summary() == null || latest.summary().isBlank() : record.getGhiChu() == null) {
-                throw error("1004", "Lưu nội dung phiên hiện tại trước khi ghi phiên tái khám");
-            }
-            if (latest == null) latest = insertVisit(record, 1, visitDate(record, 1));
-            record.setLyDoKham(null);
-            record.setGhiChu(null);
-            record.setChanDoanXacDinh(null);
-            record.setHuongXuTri(null);
-            record.setNgayHenTaiKham(null);
-        }
-        if (values.containsKey("chief_complaint")) record.setLyDoKham(optionalText(values.get("chief_complaint"), "Mô tả triệu chứng"));
-        if (values.containsKey("examination")) record.setGhiChu(optionalText(values.get("examination"), "Khám lâm sàng"));
-        if (values.containsKey("diagnosis")) record.setChanDoanXacDinh(optionalText(values.get("diagnosis"), "Chẩn đoán"));
-        if (values.containsKey("instructions")) record.setHuongXuTri(optionalText(values.get("instructions"), "Dặn dò"));
-        if (values.containsKey("follow_up_date")) {
-            String nextDate = optionalText(values.get("follow_up_date"), "Ngày hẹn tái khám");
-            try {
-                record.setNgayHenTaiKham(nextDate == null ? null : LocalDate.parse(nextDate));
-            } catch (DateTimeParseException e) {
-                throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Ngày hẹn tái khám không hợp lệ");
-            }
-        }
-        if ((followUp || complete) && record.getGhiChu() == null) {
-            throw error("1004", "Cần ghi nội dung khám lâm sàng");
-        }
-
-        Visit current = ownsLatest ? latest : null;
-        boolean updateNotes = values.keySet().stream().anyMatch(Set.of("chief_complaint", "examination",
-                "diagnosis", "instructions", "follow_up_date")::contains);
-        if (followUp || complete || updateNotes && (current != null || record.getGhiChu() != null
-                || record.getChanDoanXacDinh() != null || record.getHuongXuTri() != null || record.getNgayHenTaiKham() != null)) {
-            if (current == null || followUp) {
-                int number = latest == null ? 1 : latest.number() + 1;
-                current = insertVisit(record, number, visitDate(record, number));
-            }
-            LocalDate nextDate = record.getNgayHenTaiKham();
-            if (nextDate != null && nextDate.isBefore(current.date())) {
-                throw error("1004", "Ngày hẹn tái khám phải từ ngày khám trở đi");
-            }
-            jdbc.update("""
-                    UPDATE phienkham SET ly_do_kham=?, tom_tat_buoi_kham=?, chan_doan=?, dan_do=?, ngay_hen_tai_kham=?
-                    WHERE ma_phien_kham=?
-                    """, record.getLyDoKham(), record.getGhiChu(), record.getChanDoanXacDinh(), record.getHuongXuTri(),
-                    nextDate, current.id());
-        }
-        if (complete) {
-            record.setTrangThai("completed");
-            record.setThoiDiemHoanThanh(LocalDateTime.now());
-            notifications.recordEvent(record.getBenhNhan().getMaBenhNhan(), id, "Bệnh án đã hoàn tất");
-        }
-        var response = recordData(record);
-        if (current != null) response.put("visit_id", current.id());
-        return response;
-    }
-
-    long currentVisit(HoSoBenhAn record, Map<String, Object> values) {
-        var latest = latestVisit(record.getMaHoSo());
-        boolean ownsLatest = latest != null && latest.doctorId().equals(record.getBacSi().getMaNguoi());
-        assertExpectedVisit(values, ownsLatest ? latest.id() : null);
-        if (ownsLatest) return latest.id();
-        int number = latest == null ? 1 : latest.number() + 1;
-        return insertVisit(record, number, visitDate(record, number)).id();
-    }
-
-    private void assertExpectedVisit(Map<String, Object> values, Long actual) {
-        if (!values.containsKey("visit_id")) return;
-        Object expected = values.get("visit_id");
-        boolean matches = expected == null ? actual == null : (expected instanceof Integer || expected instanceof Long)
-                && java.util.Objects.equals(((Number) expected).longValue(), actual);
-        if (!matches) {
-            throw new ApiContractException(HttpStatus.CONFLICT, "1010", "Phiên khám hiện hành đã thay đổi. Tải lại bệnh án rồi thử lại.");
-        }
-    }
-
-    private Visit latestVisit(long recordId) {
-        return jdbc.query("""
-                SELECT ma_phien_kham, ma_bac_si, lan_kham_thu, ngay_kham, tom_tat_buoi_kham
-                FROM phienkham WHERE ma_ho_so=? ORDER BY lan_kham_thu DESC LIMIT 1
-                """, (rs, row) -> new Visit(rs.getLong(1), rs.getLong(2), rs.getInt(3),
-                rs.getObject(4, LocalDate.class), rs.getString(5)), recordId).stream().findFirst().orElse(null);
-    }
-
-    private LocalDate visitDate(HoSoBenhAn record, int number) {
-        return number == 1 && record.getThoiDiemTiepNhan() != null
-                ? record.getThoiDiemTiepNhan().toLocalDate() : LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
-    }
-
-    private Visit insertVisit(HoSoBenhAn record, int number, LocalDate date) {
-        long doctorId = record.getBacSi().getMaNguoi();
-        if (!Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM nhanvien WHERE ma_nhan_vien=?)", Boolean.class, doctorId))) {
-            throw error("1004", "Bác sĩ cần được quản trị viên gán chi nhánh trước khi lưu phiên khám");
-        }
-        var nextDate = record.getNgayHenTaiKham();
-        long visitId = jdbc.queryForObject("""
-                INSERT INTO phienkham (ma_ho_so, ma_bac_si, loai_benh_an, ngay_kham, lan_kham_thu,
-                    ly_do_kham, tom_tat_buoi_kham, chan_doan, dan_do, ngay_hen_tai_kham)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ma_phien_kham
-                """, Long.class, record.getMaHoSo(), doctorId, record.getLoaiBenhAn(), date, number,
-                record.getLyDoKham(), record.getGhiChu(), record.getChanDoanXacDinh(), record.getHuongXuTri(),
-                nextDate != null && !nextDate.isBefore(date) ? nextDate : null);
-        jdbc.update("CAP".equals(record.getLoaiBenhAn())
-                ? "INSERT INTO phienkhamcap (ma_phien_kham) VALUES (?)"
-                : "INSERT INTO phienkhamman (ma_phien_kham) VALUES (?)", visitId);
-        return new Visit(visitId, doctorId, number, date, record.getGhiChu());
-    }
-
-    HoSoBenhAn assignedOpenRecord(Long id, TaiKhoan actor) {
-        var record = assignedRecord(id, actor);
-        if (!"in_progress".equals(record.getTrangThai())) throw new ApiContractException(HttpStatus.CONFLICT, "1010", "Bệnh án hiện không thể chỉnh sửa");
-        return record;
-    }
-
-    HoSoBenhAn assignedRecord(Long id, TaiKhoan actor) {
-        if (!auth.isDoctor(actor)) throw denied();
-        var record = records.findForUpdate(id).filter(row -> !row.isDuLieuKiemThu()).orElseThrow(this::missing);
-        if (!assigned(record, actor)) throw denied();
-        return record;
-    }
-
-    private String optionalText(Object value, String label) {
-        if (value == null) return null;
-        if (!(value instanceof String text)) throw error("1003", label + " phải là văn bản");
-        if (text.length() > 5000) throw error("1004", label + " không được vượt quá 5.000 ký tự");
-        return text.isBlank() ? null : text.strip();
-    }
-
-    private void verifyAccess(HoSoBenhAn record, TaiKhoan actor) {
-        if (record.isDuLieuKiemThu()) throw missing();
-        if (!canRead(record, actor)) throw denied();
-    }
-
-    private boolean canRead(HoSoBenhAn record, TaiKhoan actor) {
-        return actor.getNguoi().getMaNguoi().equals(record.getBenhNhan().getMaBenhNhan())
-                || (auth.isDoctor(actor) && assigned(record, actor));
-    }
-
-    private boolean assigned(HoSoBenhAn record, TaiKhoan actor) {
-        return record.getBacSi() != null && record.getBacSi().getMaNguoi().equals(actor.getNguoi().getMaNguoi());
-    }
-
-    private boolean closed(HoSoBenhAn record) {
-        return Set.of("completed", "cancelled", "done").contains(record.getTrangThai());
-    }
-
-    private Map<String, Object> recordData(HoSoBenhAn record) {
+    private Map<String, Object> data(Map<String, Object> row, boolean clinical) {
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("id", record.getMaHoSo());
-        data.put("medical_record_id", record.getMaHoSo());
-        data.put("patient_id", record.getBenhNhan().getMaBenhNhan());
-        data.put("patient_name", record.getBenhNhan().getNguoi().getHoTen());
-        data.put("template_id", record.getMaBieuMau());
-        data.put("status", record.getTrangThai());
-        data.put("record_type", record.getLoaiBenhAn());
-        data.put("assigned_doctor_id", record.getBacSi() == null ? null : record.getBacSi().getMaNguoi());
-        data.put("assigned_doctor_name", record.getBacSi() == null ? null : record.getBacSi().getHoTen());
-        data.put("follow_up_date", record.getNgayHenTaiKham());
-        data.put("created_by", record.getMaNguoiTao());
-        data.put("created_at", record.getThoiDiemTao());
-        data.put("updated_at", record.getThoiDiemCapNhat());
-        data.put("accepted_at", record.getThoiDiemTiepNhan());
-        data.put("completed_at", record.getThoiDiemHoanThanh());
-        data.put("chief_complaint", record.getLyDoKham());
-        data.put("examination", record.getGhiChu());
-        data.put("diagnosis", record.getChanDoanXacDinh());
-        data.put("instructions", record.getHuongXuTri());
+        data.put("id", row.get("ma_ho_so"));
+        data.put("medical_record_id", row.get("ma_ho_so"));
+        data.put("patient_id", row.get("ma_benh_nhan"));
+        data.put("patient_name", row.get("patient_name"));
+        data.put("record_type", row.get("loai_benh_an"));
+        data.put("status", row.get("trang_thai"));
+        data.put("assigned_doctor_id", row.get("doctor_id"));
+        data.put("assigned_doctor_name", row.get("doctor_name"));
+        data.put("created_at", row.get("created_at"));
+        data.put("accepted_at", row.get("thoi_diem_kham_lan_dau"));
+        data.put("completed_at", row.get("ngay_ket_thuc_dieu_tri_ngoai_tru"));
+        data.put("classify_id", row.get("classify_id"));
+        data.put("classified_type", row.get("ket_qua_goi_y"));
+        data.put("clinical_access", clinical);
+        if (!clinical) return data;
+        data.put("template_id", row.get("form_template") == null ? null : String.valueOf(row.get("form_template")));
+        data.put("template_code", row.get("template_code"));
+        data.put("visit_id", row.get("visit_id"));
+        data.put("visit_number", row.get("lan_kham_thu"));
+        data.put("examination", row.get("tom_tat_buoi_kham"));
+        data.put("diagnosis", row.get("chan_doan_ban_dau_phong_kham"));
+        data.put("instructions", row.get("dan_do"));
+        data.put("next_plan", row.get("huong_xu_tri_lan_sau"));
+        data.put("follow_up_date", row.get("ngay_hen_tai_kham"));
+        data.put("cancel_reason", row.get("ly_do_huy"));
         return data;
     }
 
-    private boolean hasStaffAccount(long personId) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM taikhoan a JOIN vaitro r ON r.ma_vai_tro=a.ma_vai_tro
-                    WHERE a.ma_nguoi=? AND lower(r.ten_vai_tro) IN ('admin','director','doctor','bac_si','nurse','dieu_duong'))
-                """, Boolean.class, personId));
+    private void act(TaiKhoan user) {
+        actor.act(user.getNguoi().getMaNguoi());
     }
 
-    private MaydayApiException missing() { return error("9992", "Không tìm thấy hồ sơ bệnh án"); }
-    private MaydayApiException denied() { return error("1009", "Không có quyền truy cập hồ sơ"); }
-    private MaydayApiException error(String code, String message) { return new MaydayApiException(code, message); }
+    private static boolean same(Object id, TaiKhoan user) {
+        return id instanceof Number number && number.longValue() == user.getNguoi().getMaNguoi();
+    }
+
+    private static List<String> split(String value) {
+        if (value == null || value.isBlank()) return List.of();
+        return Arrays.stream(value.split(",")).map(String::strip).filter(item -> !item.isEmpty()).toList();
+    }
+
+    private static String text(Map<String, Object> body, String key, int max) {
+        Object value = body == null ? null : body.get(key);
+        if (value == null) return null;
+        if (!(value instanceof String text)) throw new MaydayApiException("1003", key + " phải là chuỗi");
+        String clean = text.strip();
+        if (clean.length() > max) throw new MaydayApiException("1004", key + " quá dài");
+        return clean.isEmpty() ? null : clean;
+    }
+
+    private static LocalDate date(Object value) {
+        if (value == null || String.valueOf(value).isBlank()) return null;
+        try {
+            LocalDate date = LocalDate.parse(String.valueOf(value));
+            if (date.isBefore(LocalDate.now())) throw new MaydayApiException("1004", "Ngày hẹn tái khám phải từ hôm nay trở đi");
+            return date;
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new MaydayApiException("1004", "Ngày hẹn tái khám không hợp lệ");
+        }
+    }
+
+    private static long positive(Object value, String field) {
+        if (value == null) throw new MaydayApiException("1002", "Thiếu " + field);
+        if (!(value instanceof Integer || value instanceof Long)) throw new MaydayApiException("1003", field + " phải là số nguyên");
+        long id = ((Number) value).longValue();
+        if (id <= 0) throw new MaydayApiException("1004", field + " không hợp lệ");
+        return id;
+    }
+
+    private String json(Object value) {
+        try {
+            return mapper.writeValueAsString(value);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static MaydayApiException denied() {
+        return new MaydayApiException("1009", "Không có quyền truy cập hồ sơ này");
+    }
+
+    private static MaydayApiException missing() {
+        return new MaydayApiException("9992", "Không tìm thấy hồ sơ bệnh án");
+    }
 }

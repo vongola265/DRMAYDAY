@@ -6,13 +6,13 @@ async function workspace(page: Page, actor: Actor = 'admin', signedIn = true) {
     kind: actor === 'patient' ? 'patient' : 'staff', role_name: actor === 'doctor' ? 'bac_si' : actor };
   let profile = { ...user, gender: 'other', is_active: true, date_of_birth: '1990-01-01', work_place: 'Phòng khám' };
   const calls: { path: string; method: string; body: any }[] = [];
-  const records = [{ medical_record_id: 32, patient_id: 12, patient_name: 'Lê Chi', record_type: 'MAN',
+  const records = [{ medical_record_id: 32, patient_id: 12, patient_name: 'Lê Chi', record_type: 'TUY_CHINH',
     status: 'in_progress', template_id: 'TMPL_UI_TEST', created_at: '2026-12-01', assigned_doctor_id: 1, assigned_doctor_name: 'Nguyễn Thị Minh Anh', clinical_access: true },
     { medical_record_id: 33, patient_id: 13, patient_name: 'Nguyễn Văn An', record_type: 'CAP', status: 'pending', created_at: '2026-12-02', clinical_access: false }];
   let visits = [{ id: 7, number: 1, visit_date: '2026-12-01', doctor_id: 1, doctor_name: user.full_name, summary: 'Nội dung đã lưu' }];
   let answers: any[] = [];
-  const template = { code_template: 'TMPL_UI_TEST', name: 'Phiếu theo dõi', record_type: 'MAN', is_active: true, sections: [
-    { section_id: '1', title: 'Triệu chứng', order: '1', filled_by: 'patdoc', questions: [
+  const template = { id: 5, code_template: 'TMPL_UI_TEST', name: 'Phiếu theo dõi', template_type: 'BENH_AN', status: 'DANG_DUNG', version: 1, sections: [
+    { section_id: '1', title: 'Triệu chứng', order: '1', questions: [
       { question_id: 'HIVES', answer_question_id: 101, question_text: 'Có sẩn phù không?', order: '1', type_question: 'select', is_required: true,
         options: [{ id: 201, option_value: 'yes', option_text: 'Có' }, { id: 202, option_value: 'no', option_text: 'Không' }] },
       { question_id: 'DETAIL', answer_question_id: 102, question_text: 'Mô tả sẩn phù', order: '2', type_question: 'text', is_required: true,
@@ -41,6 +41,7 @@ async function workspace(page: Page, actor: Actor = 'admin', signedIn = true) {
       data = { items: rows, total: rows.length };
     } else if (/^\/medical_records\/\d+$/.test(path)) data = records.find(r => r.medical_record_id === Number(path.split('/').at(-1)));
     else if (path === '/medical_records' && method === 'POST') data = records[0];
+    else if (path.endsWith('/form')) data = { template, answers, editable: actor === 'doctor' };
     else if (path.endsWith('/answers')) {
       if (method === 'PUT') answers = body.answers.map((answer: any, index: number) => ({ ...answer, answer_id: index + 1 }));
       data = method === 'GET' ? answers : { answers };
@@ -281,7 +282,7 @@ test('main modules and clinical tabs have no horizontal overflow on mobile and d
       }));
       for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(19);
     }
-    for (const name of ['Phiếu khám', 'Lịch sử phiên khám', 'Đơn thuốc', 'Xét nghiệm', 'Tổn thương', 'Ảnh hồ sơ']) {
+    for (const name of ['Phiếu khám', 'Lịch sử phiên khám', 'Đơn thuốc', 'Xét nghiệm', 'Ảnh hồ sơ']) {
       await page.getByRole('button', { name, exact: true }).click();
       await expect(page.locator('.state .spin')).toHaveCount(0);
       await noOverflow(page);
@@ -291,14 +292,20 @@ test('main modules and clinical tabs have no horizontal overflow on mobile and d
   await page.screenshot({ path: 'test-results/ui-review/profile-final-1440.png', fullPage: true });
 });
 
-test('creating a medical record opens its form and validates conditional required questions', async ({ page }) => {
+test('patients create a template record; the doctor fills conditional required questions', async ({ page }) => {
   const { calls } = await workspace(page, 'patient');
   await page.goto('/records');
   await page.getByRole('button', { name: 'Tạo bệnh án', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Mô tả triệu chứng / lý do khám' }).fill('Nổi sẩn và ngứa');
+  await page.getByRole('combobox', { name: 'Loại bệnh án', exact: true }).selectOption('TUY_CHINH');
   await page.getByRole('combobox', { name: 'Mẫu bệnh án', exact: true }).selectOption('TMPL_UI_TEST');
-  await page.getByRole('button', { name: 'Lưu và mở phiếu khám' }).click();
-  await expect(page).toHaveURL(/\/records\/32\/answers$/);
+  await page.locator('.java-record-creation').getByRole('button', { name: 'Tạo bệnh án', exact: true }).click();
+  await expect(page).toHaveURL(/\/records\/32$/);
+  expect(calls.find(c => c.method === 'POST' && c.path === '/medical_records')?.body).toEqual({ template_id: 'TMPL_UI_TEST' });
+});
+
+test('the assigned doctor validates conditional required questions in the template form', async ({ page }) => {
+  const { calls } = await workspace(page, 'doctor');
+  await page.goto('/records/32/answers');
   const question = page.getByRole('combobox', { name: 'Có sẩn phù không? *', exact: true });
   await expect(page.getByRole('textbox', { name: 'Mô tả sẩn phù *', exact: true })).toHaveCount(0);
   await question.selectOption('201');

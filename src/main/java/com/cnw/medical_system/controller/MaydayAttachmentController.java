@@ -36,11 +36,9 @@ public class MaydayAttachmentController {
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "medical_record_id", required = false) String medicalRecordId,
-            @RequestParam(value = "question_id", required = false) String questionId,
             @RequestParam(value = "category", required = false) String category,
             @RequestParam(value = "description", required = false) String description,
             @RequestParam(value = "media_type", required = false) String mediaType,
-            @RequestParam(value = "user_id", required = false) String userId,
             HttpServletRequest request) {
         TaiKhoan actor = auth.requireAccount(authorization);
         if (file == null && request.getContentType() != null && request.getContentType().toLowerCase().startsWith("application/json")) {
@@ -53,8 +51,10 @@ public class MaydayAttachmentController {
                 throw new MaydayApiException("1003", "Multipart request không hợp lệ");
             }
         }
-        return apiResponseFactory.success(attachments.upload(actor, file, medicalRecordId, questionId, category,
-                description, mediaType, userId));
+        if (mediaType != null && !mediaType.isBlank() && !"image".equalsIgnoreCase(mediaType)) {
+            throw new MaydayApiException("1004", "media_type không hợp lệ");
+        }
+        return apiResponseFactory.success(attachments.upload(actor, file, medicalRecordId, category, description));
     }
 
     @PostMapping(value = "/image-attachments/upload-multiple")

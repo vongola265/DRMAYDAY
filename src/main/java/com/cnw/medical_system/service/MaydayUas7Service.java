@@ -25,7 +25,7 @@ public class MaydayUas7Service {
     public Map<String,Object> eligibility(TaiKhoan actor) {
         patientOnly(actor);
         Long userId=actor.getNguoi().getMaNguoi();
-        List<Long> rows=jdbc.query("SELECT ma_ho_so FROM hosobenhan WHERE ma_benh_nhan=? AND NOT du_lieu_kiem_thu AND loai_benh_an='MAN' AND trang_thai='in_progress' ORDER BY ma_ho_so DESC LIMIT 1",(rs,n)->rs.getLong(1),userId);
+        List<Long> rows=jdbc.query("SELECT ma_ho_so FROM hosobenhan WHERE ma_benh_nhan=? AND loai_benh_an='MAN' AND trang_thai='in_progress' ORDER BY ma_ho_so DESC LIMIT 1",(rs,n)->rs.getLong(1),userId);
         Map<String,Object> result=new LinkedHashMap<>(); result.put("eligible",String.valueOf(!rows.isEmpty()));
         if(!rows.isEmpty())result.put("medical_record_id",String.valueOf(rows.get(0)));
         return result;
@@ -66,7 +66,7 @@ public class MaydayUas7Service {
                        j.diem_ngua_iss, j.diem_san_phu_hss, j.diem_uas_ngay,
                        r.trang_thai='in_progress' AND r.loai_benh_an='MAN' AS open_record
                 FROM nhatkyuashangngay j JOIN hosobenhan r ON r.ma_ho_so=j.ma_ho_so_man
-                WHERE j.ma_benh_nhan=? AND NOT r.du_lieu_kiem_thu AND (? OR r.ma_bac_si=?)
+                WHERE j.ma_benh_nhan=? AND (? OR EXISTS (SELECT 1 FROM phienkham f WHERE f.ma_ho_so=r.ma_ho_so AND f.lan_kham_thu=1 AND f.ma_bac_si=?))
                 ORDER BY j.ngay_cham_diem DESC, j.ma_nhat_ky_uas DESC
                 """, (rs, n) -> {
             var result = scoreEntry(rs);
@@ -83,7 +83,7 @@ public class MaydayUas7Service {
         var states = jdbc.query("""
                 SELECT r.trang_thai FROM nhatkyuashangngay j JOIN hosobenhan r ON r.ma_ho_so=j.ma_ho_so_man
                 WHERE j.ma_nhat_ky_uas=? AND j.ma_benh_nhan=? AND r.ma_benh_nhan=?
-                  AND NOT r.du_lieu_kiem_thu AND r.loai_benh_an='MAN'
+                  AND r.loai_benh_an='MAN'
                 FOR UPDATE OF r
                 """, (rs, n) -> rs.getString(1), scoreId, patientId, patientId);
         if (states.isEmpty()) throw new MaydayApiException("9992", "Không tìm thấy điểm UAS7");
@@ -114,9 +114,9 @@ public class MaydayUas7Service {
         assertPatientAccess(patientId,actor);
         LocalDate end=startDate==null?LocalDate.now(CLINIC_ZONE):parseDate(startDate); if(end.isAfter(LocalDate.now(CLINIC_ZONE)))throw new MaydayApiException("1004","start_date không được ở tương lai");
         LocalDate start=end.minusDays(6);
-        Map<String,Object> agg=jdbc.queryForObject("SELECT COALESCE(sum(diem_uas_ngay),0) score,count(*) FILTER (WHERE trang_thai_ngay='HOP_LE') days FROM nhatkyuashangngay WHERE ma_benh_nhan=? AND EXISTS (SELECT 1 FROM hosobenhan r WHERE r.ma_ho_so=ma_ho_so_man AND NOT r.du_lieu_kiem_thu AND (? OR r.ma_bac_si=?)) AND ngay_cham_diem BETWEEN ? AND ?",(rs,n)->Map.of("score",rs.getInt("score"),"days",rs.getInt("days")),patientId, patientId.equals(actor.getNguoi().getMaNguoi()), actor.getNguoi().getMaNguoi(), start,end);
+        Map<String,Object> agg=jdbc.queryForObject("SELECT COALESCE(sum(diem_uas_ngay),0) score,count(*) FILTER (WHERE trang_thai_ngay='HOP_LE') days FROM nhatkyuashangngay WHERE ma_benh_nhan=? AND EXISTS (SELECT 1 FROM hosobenhan r WHERE r.ma_ho_so=ma_ho_so_man AND (? OR EXISTS (SELECT 1 FROM phienkham f WHERE f.ma_ho_so=r.ma_ho_so AND f.lan_kham_thu=1 AND f.ma_bac_si=?))) AND ngay_cham_diem BETWEEN ? AND ?",(rs,n)->Map.of("score",rs.getInt("score"),"days",rs.getInt("days")),patientId, patientId.equals(actor.getNguoi().getMaNguoi()), actor.getNguoi().getMaNguoi(), start,end);
         int score=(Integer)agg.get("score"),days=(Integer)agg.get("days"); String label=score==0?"Không có":score<=15?"Nhẹ":score<=27?"Trung bình":"Nặng";
-        List<Map<String,Object>> items=jdbc.query("SELECT ma_nhat_ky_uas id,ma_benh_nhan patient_id,ma_ho_so_man medical_record_id,ngay_cham_diem score_date,diem_ngua_iss iss7,diem_san_phu_hss hss7,diem_uas_ngay uas7 FROM nhatkyuashangngay WHERE ma_benh_nhan=? AND EXISTS (SELECT 1 FROM hosobenhan r WHERE r.ma_ho_so=ma_ho_so_man AND NOT r.du_lieu_kiem_thu AND (? OR r.ma_bac_si=?)) AND ngay_cham_diem BETWEEN ? AND ? ORDER BY ngay_cham_diem DESC,ma_nhat_ky_uas DESC",(rs,n)->{Map<String,Object> m=new LinkedHashMap<>();m.put("id",String.valueOf(rs.getLong("id")));m.put("patient_id",String.valueOf(rs.getLong("patient_id")));m.put("medical_record_id",String.valueOf(rs.getLong("medical_record_id")));m.put("score_date",rs.getDate("score_date").toLocalDate().toString());m.put("iss7",String.valueOf(rs.getInt("iss7")));m.put("hss7",String.valueOf(rs.getInt("hss7")));m.put("uas7",String.valueOf(rs.getInt("uas7")));return m;},patientId, patientId.equals(actor.getNguoi().getMaNguoi()), actor.getNguoi().getMaNguoi(), start,end);
+        List<Map<String,Object>> items=jdbc.query("SELECT ma_nhat_ky_uas id,ma_benh_nhan patient_id,ma_ho_so_man medical_record_id,ngay_cham_diem score_date,diem_ngua_iss iss7,diem_san_phu_hss hss7,diem_uas_ngay uas7 FROM nhatkyuashangngay WHERE ma_benh_nhan=? AND EXISTS (SELECT 1 FROM hosobenhan r WHERE r.ma_ho_so=ma_ho_so_man AND (? OR EXISTS (SELECT 1 FROM phienkham f WHERE f.ma_ho_so=r.ma_ho_so AND f.lan_kham_thu=1 AND f.ma_bac_si=?))) AND ngay_cham_diem BETWEEN ? AND ? ORDER BY ngay_cham_diem DESC,ma_nhat_ky_uas DESC",(rs,n)->{Map<String,Object> m=new LinkedHashMap<>();m.put("id",String.valueOf(rs.getLong("id")));m.put("patient_id",String.valueOf(rs.getLong("patient_id")));m.put("medical_record_id",String.valueOf(rs.getLong("medical_record_id")));m.put("score_date",rs.getDate("score_date").toLocalDate().toString());m.put("iss7",String.valueOf(rs.getInt("iss7")));m.put("hss7",String.valueOf(rs.getInt("hss7")));m.put("uas7",String.valueOf(rs.getInt("uas7")));return m;},patientId, patientId.equals(actor.getNguoi().getMaNguoi()), actor.getNguoi().getMaNguoi(), start,end);
         Map<String,Object> out=new LinkedHashMap<>();out.put("patient_id",String.valueOf(patientId));out.put("start_date",start.toString());out.put("end_date",end.toString());out.put("week_score",String.valueOf(score));out.put("severity_label",label);out.put("completed_days",String.valueOf(days));out.put("items",items);return out;
     }
 

@@ -29,15 +29,12 @@ public class VaiTroQuyenHan {
     @JoinColumn(name = "ma_quyen_han", nullable = false)
     QuyenHan quyenHan;
 
-    @Column(name = "thoi_diem_gan", nullable = false, updatable = false)
+    @org.hibernate.annotations.Generated(event = {org.hibernate.generator.EventType.INSERT, org.hibernate.generator.EventType.UPDATE})
+    @Column(name = "thoi_diem_gan", insertable = false, updatable = false)
     LocalDateTime thoiDiemGan;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "ma_nguoi_gan")
     Nguoi nguoiGan;
 
-    @PrePersist
-    protected void onCreate() {
-        this.thoiDiemGan = LocalDateTime.now();
-    }
 }

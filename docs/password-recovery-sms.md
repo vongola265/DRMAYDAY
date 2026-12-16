@@ -1,7 +1,9 @@
 # Password recovery over SMS
 
-The default deployment leaves SMS disabled. Configure the following environment
-variables on the backend after obtaining an SMS-enabled Messaging Service.
+Without an SMS provider, set `MAYDAY_SMS_LOG_ONLY=true`: the backend then writes
+each OTP to its log instead of sending it (for demos only). To send real SMS,
+configure the following environment variables after obtaining an SMS-enabled
+Messaging Service.
 
 - `MAYDAY_SMS_TWILIO_ENABLED=true`
 - `MAYDAY_SMS_TWILIO_ACCOUNT_SID`

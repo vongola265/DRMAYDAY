@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, Bell, ClipboardList, LogOut, UserRound, Users } from "lucide-react";
+import { Activity, Bell, ClipboardList, FileText, LogOut, UserRound, Users } from "lucide-react";
 import { api, send, token } from "./api";
 import { AccountSettings, PatientSignup } from "./javaAccount";
 import { Administration } from "./javaAdministration";
@@ -9,6 +9,7 @@ import { JavaPatientDirectory, JavaPatientFile, JavaStaffProfile } from "./javaP
 import { PatientRecordAction, RecordWorkspace } from "./javaRecords";
 import { Notifications } from "./javaNotifications";
 import { ScoreJournal } from "./javaUas7";
+import { TemplateLibrary } from "./javaTemplates";
 import { ErrorState, Loading, useData } from "./ui";
 
 export function JavaWorkspace({ login, logo }: {
@@ -60,7 +61,7 @@ export function JavaWorkspace({ login, logo }: {
 
   const patient = person.kind === "patient";
   const doctor = ["bac_si", "doctor"].includes(person.role_name);
-  const admin = ["admin", "director"].includes(person.role_name);
+  const admin = person.role_name === "admin";
   const canCreateForPatient = ["bac_si", "doctor", "dieu_duong", "nurse"].includes(person.role_name);
   const canViewPatients = admin || canCreateForPatient;
   const module = admin && route.module === "records" && route.home ? "administration" : route.module;
@@ -76,6 +77,7 @@ export function JavaWorkspace({ login, logo }: {
     { key: "profile", label: "Thông tin cá nhân", icon: UserRound, visible: true },
     { key: "scores", label: "Nhật ký UAS7", icon: Activity, visible: patient },
     { key: "notifications", label: "Thông báo", icon: Bell, visible: true },
+    { key: "templates", label: admin ? "Bộ câu hỏi sàng lọc" : "Mẫu bệnh án", icon: FileText, visible: admin || doctor },
     { key: "administration", label: "Quản trị", icon: Users, visible: admin },
   ] as const;
   const visible = entries.filter(entry => entry.visible);
@@ -115,7 +117,7 @@ export function JavaWorkspace({ login, logo }: {
             onRecord={(id, visit) => navigate(recordPath(id, visit === undefined ? "exam" : "visits", visit ?? undefined))}
             onScores={doctor ? () => showScores(route.id!) : undefined}
             recordAction={canCreateForPatient ? selected => <PatientRecordAction patient={selected}
-              onSaved={id => navigate(recordPath(id, "answers"))} /> : undefined} />}
+              onSaved={id => navigate(recordPath(id))} /> : undefined} />}
         </>)}
         {module === "profile" && <section className="java-page">
           {patient ? <div className="java-heading"><h1>Thông tin cá nhân</h1></div> :
@@ -127,6 +129,7 @@ export function JavaWorkspace({ login, logo }: {
           onRecord={id => navigate(recordPath(id))} />}
         {module === "notifications" && <Notifications onRecord={(id, section) => navigate(recordPath(id, section))} />}
         {module === "administration" && <Administration />}
+        {module === "templates" && <TemplateLibrary admin={admin} />}
       </>}
     </main>
   </div>;

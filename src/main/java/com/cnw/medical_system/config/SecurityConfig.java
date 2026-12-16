@@ -49,10 +49,9 @@ public class SecurityConfig {
                                                 .requestMatchers(PUBLIC_ENDPOINTS).permitAll() // Mở cửa tự do cho
                                                                                                // Login, Register,
                                                                                                // Swagger
-                                                .requestMatchers(HttpMethod.POST, "/branches/**", "/departments/**", "/rooms/**", "/templates/**").hasAnyRole("admin", "director")
-                                                .requestMatchers(HttpMethod.PUT, "/branches/**", "/departments/**", "/rooms/**", "/templates/**").hasAnyRole("admin", "director")
-                                                .requestMatchers(HttpMethod.PATCH, "/templates/**").hasAnyRole("admin", "director")
-                                                .requestMatchers(HttpMethod.DELETE, "/branches/**", "/departments/**", "/rooms/**", "/templates/**").hasAnyRole("admin", "director")
+                                                .requestMatchers(HttpMethod.POST, "/branches/**", "/departments/**", "/rooms/**").hasRole("admin")
+                                                .requestMatchers(HttpMethod.PUT, "/branches/**", "/departments/**", "/rooms/**").hasRole("admin")
+                                                .requestMatchers(HttpMethod.DELETE, "/branches/**", "/departments/**", "/rooms/**").hasRole("admin")
                                                 .anyRequest().authenticated() // Bắt buộc phải có Token cho tất cả API
                                                                               // còn lại
                                 )

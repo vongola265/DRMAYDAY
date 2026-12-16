@@ -9,6 +9,7 @@ export const modulePaths = {
   recovery: "/recovery",
   signup: "/signup",
   notifications: "/notifications",
+  templates: "/templates",
 } as const;
 
 const clinicalSections = ["exam", "visits", "prescriptions", "labs", "answers", "lesions", "attachments"] as const;
@@ -17,13 +18,13 @@ export type ClinicalSection = (typeof clinicalSections)[number];
 export type ModuleRoute =
   | { module: "records"; id?: string; section: ClinicalSection; visitId?: string; home?: boolean }
   | { module: "patients" | "scores"; id?: string }
-  | { module: "profile" | "administration" | "recovery" | "signup" | "notifications" | "missing" };
+  | { module: "profile" | "administration" | "recovery" | "signup" | "notifications" | "templates" | "missing" };
 
 function readModule(): ModuleRoute {
   const path = location.pathname.replace(/^\/modules(?=\/)/, "").replace(/\/$/, "") || "/";
   if (path === "/" || path === modulePaths.records) return { module: "records", section: "exam", home: path === "/" };
   if (path === modulePaths.patients) return { module: "patients" };
-  for (const module of ["profile", "scores", "administration", "recovery", "signup", "notifications"] as const) {
+  for (const module of ["profile", "scores", "administration", "recovery", "signup", "notifications", "templates"] as const) {
     if (path === modulePaths[module]) return { module };
   }
   const patient = /^\/patients\/([1-9]\d*)$/.exec(path);

@@ -3,84 +3,82 @@ package com.cnw.medical_system.service;
 import com.cnw.medical_system.dto.response.UserAdminResponse;
 import com.cnw.medical_system.exception.ApiContractException;
 import com.cnw.medical_system.exception.ResourceNotFoundException;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+/** Phân công nhân viên: bảng nhanvien (chi nhánh, khoa phòng, phòng khám) của DB chung. */
 @Service
 @RequiredArgsConstructor
 public class StaffOrganizationService {
     private final JdbcTemplate jdbc;
 
     public void validate(Long branchId, Long departmentId, Long roomId) {
-        var branch = jdbc.queryForList("SELECT ma_chi_nhanh FROM chinhanh WHERE ma_chi_nhanh=?", Long.class, branchId);
-        if (branch.isEmpty()) throw new ResourceNotFoundException("Không tìm thấy chi nhánh");
-
-        var department = jdbc.queryForList("SELECT branch_id FROM drmayday_departments WHERE id=?", Long.class, departmentId);
-        if (department.isEmpty()) throw new ResourceNotFoundException("Không tìm thấy ban");
-        if (!Objects.equals(department.getFirst(), branchId)) {
-            throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Ban không thuộc chi nhánh đã chọn");
+        if (jdbc.queryForList("SELECT 1 FROM chinhanh WHERE ma_chi_nhanh=?", Integer.class, branchId).isEmpty()) {
+            throw new ResourceNotFoundException("Không tìm thấy chi nhánh");
+        }
+        if (departmentId != null) {
+            var department = jdbc.queryForList("SELECT ma_chi_nhanh FROM khoaphong WHERE ma_khoa_phong=?", Long.class, departmentId);
+            if (department.isEmpty()) throw new ResourceNotFoundException("Không tìm thấy khoa phòng");
+            if (!Objects.equals(department.getFirst(), branchId)) {
+                throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Khoa phòng không thuộc chi nhánh đã chọn");
+            }
         }
         if (roomId != null) {
-            var room = jdbc.query("""
-                    SELECT m.department_id FROM phongkham p
-                    LEFT JOIN drmayday_room_metadata m ON m.room_id=p.ma_phong_kham WHERE p.ma_phong_kham=?
-                    """, (result, row) -> result.getObject("department_id", Long.class), roomId);
-            if (room.isEmpty()) throw new ResourceNotFoundException("Không tìm thấy phòng");
+            if (departmentId == null) throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Chọn khoa phòng trước khi chọn phòng khám");
+            var room = jdbc.query("SELECT ma_khoa_phong FROM phongkham WHERE ma_phong_kham=?",
+                    (rs, n) -> rs.getObject(1, Long.class), roomId);
+            if (room.isEmpty()) throw new ResourceNotFoundException("Không tìm thấy phòng khám");
             if (!Objects.equals(room.getFirst(), departmentId)) {
-                throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Phòng không thuộc ban đã chọn");
+                throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Phòng khám không thuộc khoa phòng đã chọn");
             }
         }
     }
 
-    public void assign(Long accountId, Long branchId, Long departmentId, Long roomId) {
+    /** Ghi phân công cho người (ma_nguoi = ma_nhan_vien). */
+    public void assign(long personId, Long branchId, Long departmentId, Long roomId) {
         jdbc.update("""
-                INSERT INTO drmayday_staff_assignments (account_id,branch_id,department_id,room_id)
-                VALUES (?,?,?,?)
-                ON CONFLICT (account_id) DO UPDATE SET branch_id=EXCLUDED.branch_id,
-                    department_id=EXCLUDED.department_id, room_id=EXCLUDED.room_id
-                """, accountId, branchId, departmentId, roomId);
+                INSERT INTO nhanvien (ma_nhan_vien, ma_chi_nhanh, ma_khoa_phong, ma_phong_kham) VALUES (?,?,?,?)
+                ON CONFLICT (ma_nhan_vien) DO UPDATE SET ma_chi_nhanh=EXCLUDED.ma_chi_nhanh,
+                    ma_khoa_phong=EXCLUDED.ma_khoa_phong, ma_phong_kham=EXCLUDED.ma_phong_kham
+                """, personId, branchId, departmentId, roomId);
     }
 
-    public void syncBranch(Long personId, Long branchId) {
-        jdbc.update("""
-                INSERT INTO nhanvien (ma_nhan_vien, ma_chi_nhanh) VALUES (?,?)
-                ON CONFLICT (ma_nhan_vien) DO UPDATE SET ma_chi_nhanh=EXCLUDED.ma_chi_nhanh
-                """, personId, branchId);
-    }
-
-    public java.util.List<Long> accountsAt(Long branchId, Long departmentId, Long roomId) {
+    public List<Long> accountsAt(Long branchId, Long departmentId, Long roomId) {
         for (Long id : new Long[]{branchId, departmentId, roomId}) {
             if (id != null && id <= 0) throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Mã đơn vị phải là số dương");
         }
         return jdbc.queryForList("""
-                SELECT account_id FROM drmayday_staff_assignments
-                WHERE (CAST(? AS bigint) IS NULL OR branch_id=?)
-                  AND (CAST(? AS bigint) IS NULL OR department_id=?)
-                  AND (CAST(? AS bigint) IS NULL OR room_id=?)
+                SELECT t.ma_tai_khoan FROM nhanvien n JOIN taikhoan t ON t.ma_nguoi=n.ma_nhan_vien
+                WHERE (CAST(? AS bigint) IS NULL OR n.ma_chi_nhanh=?)
+                  AND (CAST(? AS bigint) IS NULL OR n.ma_khoa_phong=?)
+                  AND (CAST(? AS bigint) IS NULL OR n.ma_phong_kham=?)
                 """, Long.class, branchId, branchId, departmentId, departmentId, roomId, roomId);
     }
 
-    public java.util.Map<String, Object> describe(Long accountId) {
+    public Map<String, Object> describe(long personId) {
         return jdbc.queryForList("""
-                SELECT b.ten_chi_nhanh AS branch, d.name AS department, r.ten_phong_kham AS room
-                FROM drmayday_staff_assignments a
-                LEFT JOIN chinhanh b ON b.ma_chi_nhanh=a.branch_id
-                LEFT JOIN drmayday_departments d ON d.id=a.department_id
-                LEFT JOIN phongkham r ON r.ma_phong_kham=a.room_id
-                WHERE a.account_id=?
-                """, accountId).stream().findFirst().orElseGet(java.util.Map::of);
+                SELECT b.ten_chi_nhanh AS branch, d.ten_khoa_phong AS department, r.ten_phong_kham AS room
+                FROM nhanvien n
+                JOIN chinhanh b ON b.ma_chi_nhanh=n.ma_chi_nhanh
+                LEFT JOIN khoaphong d ON d.ma_khoa_phong=n.ma_khoa_phong
+                LEFT JOIN phongkham r ON r.ma_phong_kham=n.ma_phong_kham
+                WHERE n.ma_nhan_vien=?
+                """, personId).stream().findFirst().orElseGet(Map::of);
     }
 
     public UserAdminResponse hydrate(UserAdminResponse response) {
         jdbc.query("""
-                SELECT branch_id,department_id,room_id FROM drmayday_staff_assignments WHERE account_id=?
-                """, result -> {
-            response.setBranchId(result.getObject("branch_id", Long.class));
-            response.setDepartmentId(result.getObject("department_id", Long.class));
-            response.setRoomId(result.getObject("room_id", Long.class));
+                SELECT n.ma_chi_nhanh, n.ma_khoa_phong, n.ma_phong_kham
+                FROM nhanvien n JOIN taikhoan t ON t.ma_nguoi=n.ma_nhan_vien WHERE t.ma_tai_khoan=?
+                """, rs -> {
+            response.setBranchId(rs.getObject(1, Long.class));
+            response.setDepartmentId(rs.getObject(2, Long.class));
+            response.setRoomId(rs.getObject(3, Long.class));
         }, response.getUserId());
         return response;
     }

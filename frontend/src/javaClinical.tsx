@@ -8,7 +8,7 @@ import { type ClinicalSection } from "./javaModuleRoutes";
 import { ErrorState, Loading, useData } from "./ui";
 
 type Key = string | number;
-type Notes = { chief_complaint?: string; examination?: string; diagnosis?: string; instructions?: string; follow_up_date?: string };
+type Notes = { examination?: string; diagnosis?: string; instructions?: string; follow_up_date?: string };
 type Visit = Omit<Notes, "examination"> & {
   id: Key | null; number: number; visit_date: string; doctor_name: string; doctor_id?: Key; summary?: string;
 };
@@ -19,7 +19,7 @@ type LabRequest = { id: Key; visit_id?: Key; notes?: string; created_at: string;
 type Clinical = { visits: Visit[]; prescriptions: Prescription[]; labs: Lab[] };
 const tabs = [["exam", "Khám lâm sàng", Stethoscope], ["answers", "Phiếu khám", FileText],
   ["visits", "Lịch sử phiên khám", CalendarDays], ["prescriptions", "Đơn thuốc", Pill], ["labs", "Xét nghiệm", FlaskConical], ["lesions", "Tổn thương", ScanLine], ["attachments", "Ảnh hồ sơ", Image]] as const;
-const notes = [["chief_complaint", "Mô tả triệu chứng / lý do khám"], ["examination", "Nội dung khám lâm sàng"],
+const notes = [["examination", "Nội dung khám lâm sàng"],
   ["diagnosis", "Chẩn đoán"], ["instructions", "Dặn dò"]] as const;
 
 export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete, person, recordType, status, template,
@@ -55,7 +55,7 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
   const activeRequests = scoped(requests.data ?? []);
   const pendingItems = activeRequests.flatMap(request => request.test_items.filter(item => item.result_id == null)
     .map(item => ({ ...item, request: request.id })));
-  const canSaveResults = canOrder || assignedDoctor && (editable || completed) && !!pendingItems.length;
+  const canSaveResults = recordType !== "TUY_CHINH" && canOrder || assignedDoctor && (editable || completed) && !!pendingItems.length;
   const visitLabel = (id?: Key) => visits.find(visit => id != null && String(visit.id) === String(id))?.number;
   const draftKey = String(latest?.id ?? "first") + (followUp ? "-new" : "");
   function clearDraft() {
@@ -82,12 +82,11 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
 
   return <div className="java-clinical">
     <nav aria-label="Nội dung bệnh án" className="java-clinical-tabs">
-      {tabs.filter(([id]) => id !== "lesions" || recordType === "MAN").map(([id, label, Icon]) => <button key={id} type="button" aria-current={tab === id ? "page" : undefined}
+      {tabs.filter(([id]) => (id !== "lesions" || recordType === "MAN") && (id !== "answers" || recordType === "TUY_CHINH")).map(([id, label, Icon]) => <button key={id} type="button" aria-current={tab === id ? "page" : undefined}
         onClick={() => go(id)}><Icon size={16} aria-hidden="true" /> {label}</button>)}
     </nav>
     {notice && <p className="java-care-notice" role="status">{notice}</p>}
-    {tab === "answers" ? <RecordAnswers record={record.medical_record_id} template={template} patient={patient}
-      editable={canEditMedia} onExam={() => go("exam")} />
+    {tab === "answers" ? <RecordAnswers record={record.medical_record_id} patient={patient} onExam={() => go("exam")} />
       : tab === "lesions" ? recordType === "MAN" ?
         <RecordLesions record={record.medical_record_id} patient={patient} editable={canEditMedia} /> :
         <p className="java-empty">Theo dõi đợt tổn thương dành cho bệnh án mề đay mạn. Bạn có thể ghi ảnh ở mục Ảnh hồ sơ.</p>
@@ -186,7 +185,7 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
               </li>)}</ul>
             </li>)}</ul> : <p className="java-empty">Chưa có chỉ định xét nghiệm.</p>}
           {canOrder && <details><summary>Tạo chỉ định xét nghiệm</summary>
-            <LabRequestForm save={async body => {
+            <LabRequestForm catalogPath={path + "/lab-catalog"} save={async body => {
               await send(path + "/lab-requests", "POST", { ...body, visit_id: latest?.id ?? null });
               data.reload(); requests.reload();
             }} />
@@ -227,9 +226,9 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
   </div>;
 }
 
-function VisitNotes({ visit }: { visit: Pick<Visit, "chief_complaint" | "summary" | "diagnosis" | "instructions" | "follow_up_date"> }) {
+function VisitNotes({ visit }: { visit: Pick<Visit, "summary" | "diagnosis" | "instructions" | "follow_up_date"> }) {
   const fields = [
-    ["Lý do khám", visit.chief_complaint], ["Nội dung khám lâm sàng", visit.summary],
+    ["Nội dung khám lâm sàng", visit.summary],
     ["Chẩn đoán", visit.diagnosis], ["Dặn dò", visit.instructions],
     ["Hẹn tái khám", visit.follow_up_date ? date(visit.follow_up_date) : null],
   ];
@@ -257,12 +256,11 @@ function ExamForm({ value, onChange, latest, followUp, template, onOpenAnswers, 
       <p>{followUp ? "Phiên mới sẽ được lưu trong bệnh án này và xuất hiện trong lịch sử khám."
         : "Ghi diễn biến, kết quả thăm khám và kế hoạch theo dõi cho phiên này."}</p>
     </div><div className="java-clinical-actions">
-      {template && <button className="btn secondary" type="button" onClick={onOpenAnswers}>Xem phiếu bệnh nhân</button>}
+      {template && <button className="btn secondary" type="button" onClick={onOpenAnswers}>Mở phiếu khám theo mẫu</button>}
       {latest && <button className="btn secondary" type="button" onClick={onVisitList}>Xem lịch sử phiên</button>}
     </div></header>
     <ClinicalForm submit={followUp ? "Lưu phiên tái khám" : "Lưu phiên khám"} finish={!followUp} save={save}>
       <fieldset className="java-exam-group"><legend>Triệu chứng và thăm khám</legend>
-        <label>Lý do khám / diễn biến<textarea {...field("chief_complaint")} rows={3} maxLength={5000} /></label>
         <label>Nội dung khám lâm sàng<textarea {...field("examination")} rows={4} maxLength={5000} required
           placeholder="Ghi nhận thăm khám và các dấu hiệu quan sát được" /></label>
       </fieldset>
@@ -285,19 +283,23 @@ function ClinicalList({ empty, entries }: { empty: string; entries: React.ReactN
   return entries.length ? <div className="java-clinical-list">{entries}</div> : <p className="java-empty">{empty}</p>;
 }
 
-function LabRequestForm({ save }: { save: (body: { test_items: { test_name: string }[]; notes: string }) => Promise<void> }) {
-  const [lines, setLines] = useState(1);
+type LabCatalogItem = { code: string; name: string; group_name?: string };
+function LabRequestForm({ catalogPath, save }: {
+  catalogPath: string; save: (body: { test_items: { test_code: string }[]; notes: string }) => Promise<void>;
+}) {
+  const catalog = useData(() => api<LabCatalogItem[]>(catalogPath), [catalogPath]);
+  if (catalog.error) return <ErrorState error={catalog.error} retry={catalog.reload} />;
+  if (!catalog.data) return <Loading />;
+  const groups = [...new Set(catalog.data.map(item => item.group_name ?? "Khác"))];
   return <ClinicalForm submit="Lưu phiếu chỉ định" clear save={async form => {
-    await save({ notes: String(form.get("notes") ?? ""), test_items: form.getAll("test_name").map(name => ({ test_name: String(name).trim() })) });
-    setLines(1);
+    const codes = form.getAll("test_code").map(String);
+    if (!codes.length) throw new Error("Chọn ít nhất một hạng mục xét nghiệm.");
+    await save({ notes: String(form.get("notes") ?? ""), test_items: codes.map(test_code => ({ test_code })) });
   }}>
-    {Array.from({ length: lines }, (_, index) => <label key={index}>Hạng mục {index + 1}
-      <input name="test_name" required maxLength={150} />
-    </label>)}
-    <div className="java-clinical-actions">
-      <button type="button" className="btn secondary" disabled={lines >= 30} onClick={() => setLines(lines + 1)}>Thêm hạng mục</button>
-      {lines > 1 && <button type="button" className="btn secondary" onClick={() => setLines(lines - 1)}>Bỏ dòng cuối</button>}
-    </div>
+    {groups.map(group => <fieldset key={group} className="java-answer-options"><legend>{group}</legend>
+      {catalog.data!.filter(item => (item.group_name ?? "Khác") === group).map(item =>
+        <label key={item.code} className="java-answer-option"><input type="checkbox" name="test_code" value={item.code} />{item.name}</label>)}
+    </fieldset>)}
     <label>Ghi chú phiếu<textarea name="notes" maxLength={1000} rows={2} /></label>
   </ClinicalForm>;
 }

@@ -72,8 +72,8 @@ public class RoleService {
         String proposedName = request.getName().trim().toLowerCase(Locale.ROOT);
         String existingName = role.getTenVaiTro();
         if (!proposedName.equalsIgnoreCase(toStandardRoleName(existingName))) {
-            if (RESERVED_ROLES.contains(existingName) || Set.of("director", "ky_thuat_vien").contains(existingName)
-                    || RESERVED_ROLES.contains(proposedName) || Set.of("director", "ky_thuat_vien").contains(proposedName)) {
+            if (RESERVED_ROLES.contains(existingName)
+                    || RESERVED_ROLES.contains(proposedName)) {
                 throw new ApiContractException("1004", 400, "Không thể đổi mã vai trò hệ thống");
             }
             if (vaiTroRepository.existsByTenVaiTroIgnoreCase(proposedName)) {

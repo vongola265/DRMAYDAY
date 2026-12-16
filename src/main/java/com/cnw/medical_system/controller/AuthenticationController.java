@@ -36,8 +36,8 @@ public class AuthenticationController {
     AuthenticationService authenticationService;
 
     @PostMapping("/login")
-    public ApiResponse<LoginResponse> login(@RequestBody @Valid LoginRequest request) {
-        return ApiResponse.success(authenticationService.authenticate(request));
+    public ApiResponse<LoginResponse> login(@RequestBody @Valid LoginRequest request, HttpServletRequest http) {
+        return ApiResponse.success(authenticationService.authenticate(request, http.getHeader("User-Agent"), http.getRemoteAddr()));
     }
 
     @PostMapping("/signup")
@@ -51,9 +51,8 @@ public class AuthenticationController {
     }
 
     @PostMapping("/change-password")
-    public ApiResponse<String> changePassword(@RequestBody @Valid ChangePasswordRequest request,
-            HttpServletRequest htttpRequest) {
-        return ApiResponse.success(authenticationService.changePassword(request, htttpRequest));
+    public ApiResponse<String> changePassword(@RequestBody @Valid ChangePasswordRequest request) {
+        return ApiResponse.success(authenticationService.changePassword(request));
     }
 
     @PostMapping("/create-staff")
@@ -68,8 +67,8 @@ public class AuthenticationController {
     }
 
     @PostMapping("/forgot-password")
-    public ApiResponse<String> forgotPasword(@RequestBody @Valid ForgotPasswordRequest request) {
-        return ApiResponse.success(authenticationService.forgotPassword(request));
+    public ApiResponse<String> forgotPasword(@RequestBody @Valid ForgotPasswordRequest request, HttpServletRequest http) {
+        return ApiResponse.success(authenticationService.forgotPassword(request, http.getRemoteAddr()));
     }
 
     @PostMapping("/reset-password")

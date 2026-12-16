@@ -20,6 +20,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ApiExceptionHandler.class);
 
     private static final Set<String> MISSING_CODES = Set.of("NotBlank", "NotNull", "NotEmpty");
 
@@ -106,10 +107,55 @@ public class ApiExceptionHandler {
         return ResponseEntity.badRequest().body(new ApiResponse<>("1004", message, null));
     }
 
-    @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<ApiResponse<Void>> constraint(DataIntegrityViolationException e) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(new ApiResponse<>("9996", "Dữ liệu bị trùng hoặc vi phạm ràng buộc", null));
+    @ExceptionHandler(com.cnw.medical_system.service.MaydayApiException.class)
+    public ResponseEntity<ApiResponse<Void>> mayday(com.cnw.medical_system.service.MaydayApiException e) {
+        return ResponseEntity.status(statusOf(e.getCode())).body(new ApiResponse<>(e.getCode(), e.getMessage(), null));
+    }
+
+    /** Lỗi do ràng buộc, trigger hoặc hàm của DB chung: giữ thông điệp tiếng Việt của DB khi có. */
+    @ExceptionHandler(org.springframework.dao.DataAccessException.class)
+    public ResponseEntity<ApiResponse<Void>> database(org.springframework.dao.DataAccessException e) {
+        java.sql.SQLException sql = null;
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof java.sql.SQLException found) { sql = found; break; }
+        }
+        String state = sql == null ? "" : String.valueOf(sql.getSQLState());
+        String detail = sql == null ? null : databaseMessage(sql);
+        return switch (state) {
+            case "42501" -> body(HttpStatus.FORBIDDEN, "1009", detail == null ? "Không có quyền thực hiện thao tác" : detail);
+            case "23505" -> body(HttpStatus.CONFLICT, "9996", "Dữ liệu đã tồn tại");
+            case "23503" -> body(HttpStatus.CONFLICT, "1010", "Dữ liệu đang được tham chiếu hoặc tham chiếu không tồn tại");
+            case "23514", "23502", "22P02", "22007", "22008", "22003" ->
+                    body(HttpStatus.BAD_REQUEST, "1004", "Dữ liệu không hợp lệ");
+            case "P0001" -> body(HttpStatus.CONFLICT, "1010", detail == null ? "Thao tác không hợp lệ" : detail);
+            default -> {
+                log.error("Database failure", e);
+                yield body(HttpStatus.INTERNAL_SERVER_ERROR, "9999", "Lỗi cơ sở dữ liệu");
+            }
+        };
+    }
+
+    private static String databaseMessage(java.sql.SQLException sql) {
+        if (sql instanceof org.postgresql.util.PSQLException pg && pg.getServerErrorMessage() != null) {
+            return pg.getServerErrorMessage().getMessage();
+        }
+        return null;
+    }
+
+    private static ResponseEntity<ApiResponse<Void>> body(HttpStatus status, String code, String message) {
+        return ResponseEntity.status(status).body(new ApiResponse<>(code, message, null));
+    }
+
+    public static HttpStatus statusOf(String code) {
+        return switch (code) {
+            case "9992" -> HttpStatus.NOT_FOUND;
+            case "1009" -> HttpStatus.FORBIDDEN;
+            case "9998", "9995" -> HttpStatus.UNAUTHORIZED;
+            case "1010", "9996" -> HttpStatus.CONFLICT;
+            case "1006" -> HttpStatus.PAYLOAD_TOO_LARGE;
+            case "9999" -> HttpStatus.SERVICE_UNAVAILABLE;
+            default -> HttpStatus.BAD_REQUEST;
+        };
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

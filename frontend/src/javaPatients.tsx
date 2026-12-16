@@ -18,7 +18,6 @@ type PatientProfile = PatientSummary & {
   health_insurance_number?: string;
   health_insurance_validate?: string;
   next_of_kin_name?: string;
-  next_of_kin_address?: string;
   next_of_kin_phone?: string;
 };
 type Visit = {
@@ -364,9 +363,8 @@ export function JavaPatientFile({ id, onBack, onRecord, onScores, recordAction, 
           </section>
           <section className="java-card"><h2>Người thân</h2>
             <Facts rows={[
-              [patient.next_of_kin_address ? "Họ tên người thân" : "Họ tên / địa chỉ người thân", patient.next_of_kin_name],
+              ["Họ tên / địa chỉ người thân", patient.next_of_kin_name],
               ["Số điện thoại người thân", patient.next_of_kin_phone],
-              ["Địa chỉ người thân", patient.next_of_kin_address],
             ]} />
           </section>
         </aside>

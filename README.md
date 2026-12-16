@@ -8,8 +8,9 @@ Repo chính của ứng dụng: https://github.com/vongola265/DRMAYDAY.
 | --- | --- | --- |
 | Backend | `src/main/java/com/cnw/medical_system/` | Java 21, Spring Boot |
 | Frontend | `frontend/src/` | React, TypeScript, Vite |
-| Kiểm thử API | `src/test/` | Spring Boot, MockMvc, H2 |
+| Kiểm thử API | `scripts/mayday-test/` | Bộ API test của lớp, chạy trên DB kiểm thử dựng từ schema chung |
 | Kiểm thử giao diện | `frontend/tests/` | Playwright, API mô phỏng |
+| Schema DB chung | `database/shared-schema/` | Bản sao schema PostgreSQL dùng chung và dữ liệu danh mục |
 
 ## Kiểm tra trước khi đưa code lên
 
@@ -24,8 +25,35 @@ npm --prefix frontend run test:ui
 
 Bộ kiểm thử giao diện sử dụng Google Chrome đã cài trên máy. Có thể đặt
 `CHROME_PATH` để chỉ định đường dẫn trình duyệt. Các API trong bộ kiểm thử
-Playwright được mô phỏng; chúng không ghi dữ liệu vào backend thật. Kiểm thử
-Spring Boot sử dụng database H2 trong bộ nhớ.
+Playwright được mô phỏng; chúng không ghi dữ liệu vào backend thật. Bộ API test
+của lớp chạy theo hướng dẫn trong [scripts/mayday-test](scripts/mayday-test/README.md).
+
+## Database
+
+Bản triển khai dùng PostgreSQL dùng chung của lớp. Backend chỉ đọc ghi dữ liệu
+(không tạo bảng) và kiểm tra khớp schema khi khởi động (`ddl-auto=validate`).
+Các ràng buộc nghiệp vụ như quyền sửa mẫu, quyền ghi bệnh án do trigger trong DB
+chung thực hiện; backend đặt người thao tác cho mỗi giao dịch ghi qua
+`mayday.ma_nguoi`.
+
+Chạy local: dựng DB riêng rồi khởi động profile `local`.
+
+```sh
+createdb mayday_test
+psql -d mayday_test -f database/shared-schema/schema.sql
+psql -d mayday_test -f database/shared-schema/seed-catalogs.sql
+MAYDAY_JWT_SECRET=<chuỗi ít nhất 32 byte> sh mvnw spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+Biến môi trường của backend khi triển khai:
+
+| Biến | Ý nghĩa |
+| --- | --- |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://<host>:6432/mayday?sslmode=disable&prepareThreshold=0` (PgBouncer cần `prepareThreshold=0`) |
+| `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Tài khoản DB do nhóm DB cấp |
+| `MAYDAY_JWT_SECRET` | Khóa ký JWT, ít nhất 32 byte, giữ cố định giữa các lần deploy |
+| `MAYDAY_STORAGE_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_ACCESS_KEY`, `_SECRET_KEY` | Kho ảnh tương thích S3 (R2, Supabase Storage, MinIO). Bỏ trống thì ảnh lưu trên đĩa của máy chủ và mất khi khởi động lại |
+| `MAYDAY_SMS_LOG_ONLY=true` hoặc các biến Twilio | Cách gửi OTP khôi phục mật khẩu, xem [docs/password-recovery-sms.md](docs/password-recovery-sms.md) |
 
 ## Chạy frontend ở local
 
@@ -34,8 +62,7 @@ npm --prefix frontend run dev
 ```
 
 Frontend mặc định dùng API Java ở `http://127.0.0.1:8081`. Để đổi địa chỉ,
-đặt `MAYDAY_API_TARGET` trong `frontend/.env.local`. Cấu hình kết nối database
-của backend phải được chuẩn bị riêng; giữ `spring.jpa.hibernate.ddl-auto=validate`.
+đặt `MAYDAY_API_TARGET` trong `frontend/.env.local`.
 
 ## Triển khai
 

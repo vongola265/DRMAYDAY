@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Building2, ClipboardList, DoorOpen, KeyRound, ListChecks, Search, ShieldCheck, UsersRound, Waypoints } from "lucide-react";
+import { Building2, DoorOpen, KeyRound, ListChecks, Search, ShieldCheck, UsersRound, Waypoints } from "lucide-react";
 import { AdminEditor, EndpointPermissions, isStaffRow, rowKey, rowTitle as title, type CatalogRow, type OrganizationScope } from "./javaAdminEditor";
 import { api, apiEnvelope, date, query as params } from "./api";
 import { items, roles, type Listing } from "./javaCommon";
@@ -13,7 +13,6 @@ const catalogs = [
   ["branches", "Chi nhánh", "/branches", Building2],
   ["departments", "Khoa / phòng ban", "/departments", Waypoints],
   ["rooms", "Phòng khám", "/rooms", DoorOpen],
-  ["templates", "Mẫu bệnh án", "/templates/all?limit=100", ClipboardList],
 ] as const;
 
 function activity(value: CatalogRow["is_active"]) {

@@ -43,8 +43,8 @@ public class ProfileResponse {
     @JsonProperty("city_address")
     String diaChiTinhTp;
 
-    @JsonProperty("work_place")
-    String workPlace;
+    @JsonProperty("avatar_path")
+    String avatarPath;
 
     @JsonProperty("role_id")
     Long maVaiTro;

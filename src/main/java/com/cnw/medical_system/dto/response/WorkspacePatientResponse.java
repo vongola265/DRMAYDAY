@@ -8,4 +8,4 @@ import java.time.LocalDate;
 public record WorkspacePatientResponse(long id, String fullName, String phone, LocalDate dateOfBirth, String gender,
         String cityAddress, String communeAddress, String hamletAddress, String maHis, String career, String ethnic,
         String healthInsuranceNumber, LocalDate healthInsuranceValidate, String nextOfKinName,
-        String nextOfKinAddress, String nextOfKinPhone) {}
+        String nextOfKinPhone) {}

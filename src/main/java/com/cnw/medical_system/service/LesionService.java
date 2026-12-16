@@ -13,7 +13,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
 
@@ -23,7 +22,6 @@ public class LesionService {
     private final LesionEpisodeRepository episodes;
     private final LesionLocationRepository locations;
     private final MaydayPhotoService photos;
-    private final JdbcTemplate jdbc;
 
     @Transactional(readOnly = true)
     public List<LesionEpisodeResponse> listEpisodes() {
@@ -52,14 +50,13 @@ public class LesionService {
                 .medicalRecordId(request.getMedicalRecordId())
                 .name(request.getName())
                 .occurredAt(request.getOccurredAt())
-                .circumstance(request.getOtherCircumstance() == null ? null : "Khac")
+                .circumstance(request.getOtherCircumstance() == null ? request.getCircumstance() : "Khac")
                 .otherCircumstance(request.getOtherCircumstance())
                 .medication(request.getMedication())
                 .medicationDuration(request.getMedicationDuration())
                 .timeUnit(request.getTimeUnit())
                 .details(request.getDetails())
                 .build());
-        jdbc.update("UPDATE dottonthuongda SET context_tags = ? WHERE ma_dot_ton_thuong_da = ?", request.getCircumstance(), saved.getId());
         return episodeDto(saved);
     }
 
@@ -70,14 +67,13 @@ public class LesionService {
         episode.setMedicalRecordId(request.getMedicalRecordId());
         episode.setName(request.getName());
         episode.setOccurredAt(request.getOccurredAt());
-        episode.setCircumstance(request.getOtherCircumstance() == null ? null : "Khac");
+        episode.setCircumstance(request.getOtherCircumstance() == null ? request.getCircumstance() : "Khac");
         episode.setOtherCircumstance(request.getOtherCircumstance());
         episode.setMedication(request.getMedication());
         episode.setMedicationDuration(request.getMedicationDuration());
         episode.setTimeUnit(request.getTimeUnit());
         episode.setDetails(request.getDetails());
         LesionEpisode saved = episodes.save(episode);
-        jdbc.update("UPDATE dottonthuongda SET context_tags = ? WHERE ma_dot_ton_thuong_da = ?", request.getCircumstance(), saved.getId());
         return episodeDto(saved);
     }
 
@@ -109,11 +105,10 @@ public class LesionService {
                 .occurredAt(request.getOccurredAt())
                 .relatedMedication(request.getRelatedMedication())
                 .medicationDuration(request.getMedicationDuration())
-                .circumstance(request.getOtherCircumstance() == null ? null : "Khac")
+                .circumstance(request.getOtherCircumstance() == null ? request.getCircumstance() : "Khac")
                 .otherCircumstance(request.getOtherCircumstance())
                 .timeUnit(request.getTimeUnit())
                 .build());
-        jdbc.update("UPDATE vitritonthuong SET context_tags = ? WHERE ma_vi_tri_ton_thuong = ?", request.getCircumstance(), saved.getId());
         return locationDto(saved);
     }
 
@@ -125,11 +120,10 @@ public class LesionService {
         location.setOccurredAt(request.getOccurredAt());
         location.setRelatedMedication(request.getRelatedMedication());
         location.setMedicationDuration(request.getMedicationDuration());
-        location.setCircumstance(request.getOtherCircumstance() == null ? null : "Khac");
+        location.setCircumstance(request.getOtherCircumstance() == null ? request.getCircumstance() : "Khac");
         location.setOtherCircumstance(request.getOtherCircumstance());
         location.setTimeUnit(request.getTimeUnit());
         LesionLocation saved = locations.save(location);
-        jdbc.update("UPDATE vitritonthuong SET context_tags = ? WHERE ma_vi_tri_ton_thuong = ?", request.getCircumstance(), saved.getId());
         return locationDto(saved);
     }
 
@@ -152,7 +146,7 @@ public class LesionService {
     private LesionEpisodeResponse episodeDto(LesionEpisode episode) {
         return new LesionEpisodeResponse(
                 episode.getId(), episode.getPatientId(), episode.getMedicalRecordId(), episode.getName(),
-                episode.getOccurredAt(), jdbc.queryForObject("SELECT context_tags FROM dottonthuongda WHERE ma_dot_ton_thuong_da = ?", String.class, episode.getId()), episode.getOtherCircumstance(),
+                episode.getOccurredAt(), tags(episode.getCircumstance()), episode.getOtherCircumstance(),
                 episode.getMedication(), episode.getMedicationDuration(), episode.getTimeUnit(),
                 episode.getDetails(), episode.getCreatedAt(), episode.getUpdatedAt());
     }
@@ -160,8 +154,13 @@ public class LesionService {
     private LesionLocationResponse locationDto(LesionLocation location) {
         return new LesionLocationResponse(
                 location.getId(), location.getEpisode().getId(), location.getBodyPart(), location.getOccurredAt(),
-                location.getRelatedMedication(), location.getMedicationDuration(), jdbc.queryForObject("SELECT context_tags FROM vitritonthuong WHERE ma_vi_tri_ton_thuong = ?", String.class, location.getId()),
+                location.getRelatedMedication(), location.getMedicationDuration(), tags(location.getCircumstance()),
                 location.getOtherCircumstance(), location.getTimeUnit(), location.getCreatedAt(),
                 location.getUpdatedAt());
+    }
+
+    /** Hoàn cảnh xuất hiện lưu ở hoan_canh_xuat_hien: danh sách nhãn (JSON) hoặc 'Khac' kèm mô tả riêng. */
+    private static String tags(String circumstance) {
+        return "Khac".equals(circumstance) ? null : circumstance;
     }
 }

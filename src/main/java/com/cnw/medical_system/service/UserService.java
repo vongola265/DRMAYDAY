@@ -179,8 +179,7 @@ public class UserService {
             throw new com.cnw.medical_system.exception.ApiContractException("1004", 400, "Nhân viên hoặc đơn vị điều chuyển không hợp lệ");
         }
         staffOrganization.validate(branch, department, room);
-        staffOrganization.assign(id, branch, department, room);
-        staffOrganization.syncBranch(target.getNguoi().getMaNguoi(), branch);
+        staffOrganization.assign(target.getNguoi().getMaNguoi(), branch, department, room);
         return staffOrganization.hydrate(userMapper.toUserAdminResponse(target));
     }
 
@@ -343,7 +342,7 @@ public class UserService {
         // Kiểm tra XSS đơn giản
         for (String val : java.util.Arrays.asList(request.getHoTen(), request.getDiaChiSoNhaThonPho(),
                 request.getDiaChiXaPhuong(), request.getDiaChiTinhTp(), request.getNgheNghiep(),
-                request.getDanToc(), request.getBhytSoThe(), request.getNguoiNhaHoTenDiaChi(), request.getNoiLamViec())) {
+                request.getDanToc(), request.getBhytSoThe(), request.getNguoiNhaHoTenDiaChi())) {
             if (val != null && val.matches("(?i).*<\\s*/?\\s*(script|iframe|img|svg|object|embed).*")) {
                 throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004",
                         "Nội dung chứa mã HTML/Script không hợp lệ");
@@ -368,10 +367,6 @@ public class UserService {
             nguoi.setNgaySinh(request.getNgaySinh());
         else if (request.getNamSinh() != null)
             nguoi.setNgaySinh(LocalDate.of(request.getNamSinh(), 1, 1));
-        if (request.getPresentFields().contains("noiLamViec")) {
-            String workplace = request.getNoiLamViec();
-            nguoi.setNoiLamViec(workplace == null || workplace.isBlank() ? null : workplace.strip());
-        }
         nguoiRepository.save(nguoi);
 
         if (taiKhoan.getVaiTro() == null || !isPatientRole(taiKhoan.getVaiTro().getTenVaiTro())) {

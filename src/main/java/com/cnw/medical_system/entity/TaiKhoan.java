@@ -38,23 +38,13 @@ public class TaiKhoan {
     @Column(name = "trang_thai_hoat_dong", nullable = false)
     Boolean trangThaiHoatDong = true;
 
-    @Column(name = "thoi_diem_tao", nullable = false, updatable = false)
+    @org.hibernate.annotations.Generated(event = {org.hibernate.generator.EventType.INSERT, org.hibernate.generator.EventType.UPDATE})
+    @Column(name = "thoi_diem_tao", insertable = false, updatable = false)
     LocalDateTime thoiDiemTao;
 
-    @Column(name = "thoi_diem_cap_nhat")
+    @org.hibernate.annotations.Generated(event = {org.hibernate.generator.EventType.INSERT, org.hibernate.generator.EventType.UPDATE})
+    @Column(name = "thoi_diem_cap_nhat", insertable = false, updatable = false)
     LocalDateTime thoiDiemCapNhat;
 
-    @PrePersist
-    protected void onCreate() {
-        this.thoiDiemTao = LocalDateTime.now();
-        this.thoiDiemCapNhat = LocalDateTime.now();
-        if (this.trangThaiHoatDong == null) {
-            this.trangThaiHoatDong = true;
-        }
-    }
 
-    @PreUpdate
-    protected void onUpdate() {
-        this.thoiDiemCapNhat = LocalDateTime.now();
-    }
 }

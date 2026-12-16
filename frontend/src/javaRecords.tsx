@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { ArrowRight, ClipboardList, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { api, date, query, send } from "./api";
 import { ScreeningForm, type ScreeningResult } from "./javaRecordForms";
-import { enabled, TemplatePreview, type TemplateDetail } from "./javaTemplates";
+import { TemplatePreview, type TemplateDetail } from "./javaTemplates";
 import { JavaClinical } from "./javaClinical";
 import { items, useAction, type Key, type Listing, type Person } from "./javaCommon";
 import { type ClinicalSection } from "./javaModuleRoutes";
@@ -13,7 +13,7 @@ type RecordRow = {
   medical_record_id: Key; patient_id: Key; patient_name: string; record_type: string;
   clinical_access?: boolean; status: string; created_at: string; assigned_doctor_id?: Key; assigned_doctor_name?: string;
   accepted_at?: string; completed_at?: string; follow_up_date?: string;
-  template_id?: string; instructions?: string; chief_complaint?: string; examination?: string; diagnosis?: string;
+  template_id?: string; instructions?: string; examination?: string; diagnosis?: string;
 };
 const statuses: Record<string, string> = {
   pending: "Chờ tiếp nhận", in_progress: "Đang khám", completed: "Đã hoàn tất",
@@ -70,7 +70,7 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
       {onFindPatient && <button className="btn primary" onClick={onFindPatient}><Search size={17} aria-hidden="true" /> Tìm bệnh nhân để tạo bệnh án</button>}
     </div>
     {creation && <CreateRecord onCancel={() => setCreation(false)} onSaved={id => {
-      onSelect(id, "answers"); setPage(1); setFilter([]); setTypes([]); setSearch(""); setKeyword(""); setCreation(false); listing.reload();
+      onSelect(id); setPage(1); setFilter([]); setTypes([]); setSearch(""); setKeyword(""); setCreation(false); listing.reload();
     }} />}
     <section className="java-card java-record-controls" aria-label="Lọc danh sách bệnh án">
       <form className="java-record-search" onSubmit={event => {
@@ -144,7 +144,7 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
 }
 
 function recordTitle(type?: string) {
-  return type === "CAP" ? "Mề đay cấp" : type === "MAN" ? "Mề đay mạn" : "Hồ sơ khám";
+  return type === "CAP" ? "Mề đay cấp" : type === "MAN" ? "Mề đay mạn" : type === "TUY_CHINH" ? "Bệnh án theo mẫu" : "Hồ sơ khám";
 }
 
 export function PatientRecordAction({ patient, onSaved }: {
@@ -161,10 +161,9 @@ export function PatientRecordAction({ patient, onSaved }: {
 function CreateRecord({ patientId, patientName, onSaved, onCancel }: {
   patientId?: Key; patientName?: string; onSaved: (id: Key) => void; onCancel?: () => void;
 }) {
-  const data = useData(() => api<Listing<TemplateDetail>>("/templates/all?limit=100"), []);
-  const templates = items(data.data).filter(t => (t.is_active == null || enabled(t.is_active)) &&
-    t.sections?.some(section => section.questions?.length))
-    .sort((a, b) => (b.version ?? "0").localeCompare(a.version ?? "0", undefined, { numeric: true }));
+  const data = useData(() => api<Listing<TemplateDetail>>("/templates/all?type=BENH_AN&limit=100"), []);
+  const templates = items(data.data).filter(t => t.template_type !== "PHAN_LOAI" && t.status === "DANG_DUNG");
+  const [kind, setKind] = useState("");
   const [selected, setSelected] = useState("");
   const template = templates.find(item => item.code_template === selected);
   const action = useAction();
@@ -172,15 +171,13 @@ function CreateRecord({ patientId, patientName, onSaved, onCancel }: {
   const [result, setResult] = useState<ScreeningResult | null>(null);
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const values = new FormData(event.currentTarget);
     void action.run(async () => {
-      const complaint = String(values.get("chief_complaint") ?? "").trim();
-      if (!complaint) throw new Error("Nhập mô tả triệu chứng hoặc lý do khám.");
-      if (!template) throw new Error("Chọn mẫu bệnh án.");
-      const payload = { template_id: template.code_template, chief_complaint: complaint,
-        ...(patientId !== undefined ? { patient_id: Number(patientId) } : {}) };
+      if (!kind) throw new Error("Chọn loại bệnh án.");
+      if (kind === "TUY_CHINH" && !template) throw new Error("Chọn mẫu bệnh án.");
       const created = await send<RecordRow>("/medical_records", "POST", {
-        ...payload, ...(result ? { classify_id: Number(result.classify_id) } : {}),
+        ...(kind === "TUY_CHINH" ? { template_id: template!.code_template } : { record_type: kind }),
+        ...(patientId !== undefined ? { patient_id: Number(patientId) } : {}),
+        ...(result ? { classify_id: Number(result.classify_id) } : {}),
       });
       onSaved(created.medical_record_id);
     });
@@ -192,27 +189,27 @@ function CreateRecord({ patientId, patientName, onSaved, onCancel }: {
       {screening ? "Đóng bộ câu hỏi sàng lọc" : "Mở bộ câu hỏi sàng lọc"}
     </button>
     {screening && <ScreeningForm patientId={patientId} onResult={value => {
-      setResult(value); setScreening(false);
-      const suitable = templates.filter(item => item.record_type === value.classified_type);
-      setSelected((suitable.find(item => item.code_template === value.recommended_template_code) ?? suitable[0])?.code_template ?? "");
+      setResult(value); setScreening(false); setKind(value.classified_type);
     }} />}
     {result && <p role="status">Kết quả sàng lọc · {recordTitle(result.classified_type)}. {result.classification_note}</p>}
     <form className="java-form" onSubmit={create}>
     {data.error ? <ErrorState error={data.error} retry={data.reload} /> : data.loading ? <Loading /> : <>
-      <label>Mô tả triệu chứng / lý do khám<textarea name="chief_complaint" rows={4} maxLength={2000} required
-        placeholder="Ghi triệu chứng, thời điểm bắt đầu và lý do đến khám" /></label>
-      <label>Mẫu bệnh án<select name="template" value={selected} onChange={event => setSelected(event.target.value)} required><option value="" disabled>Chọn mẫu bệnh án</option>
-        {templates.map(t => <option key={t.code_template} value={t.code_template}>{t.name}</option>)}</select></label>
-      {!templates.length && <p className="java-empty">Chưa có mẫu đang hoạt động và có câu hỏi.</p>}
+      <label>Loại bệnh án<select value={kind} onChange={event => setKind(event.target.value)} required>
+        <option value="" disabled>Chọn loại bệnh án</option>
+        <option value="CAP">Mề đay cấp</option><option value="MAN">Mề đay mạn</option>
+        {!!templates.length && <option value="TUY_CHINH">Theo mẫu bệnh án</option>}</select></label>
+      {kind === "TUY_CHINH" && <label>Mẫu bệnh án<select value={selected} onChange={event => setSelected(event.target.value)} required>
+        <option value="" disabled>Chọn mẫu bệnh án</option>
+        {templates.map(t => <option key={t.code_template} value={t.code_template}>{t.name} · v{t.version}</option>)}</select></label>}
       {template && <details className="java-template-group" key={template.code_template}>
-        <summary><strong>Xem trước phiếu khám</strong><span>{recordTitle(template.record_type)}</span></summary>
+        <summary><strong>Xem trước phiếu khám</strong><span>{template.author_name}</span></summary>
         <TemplatePreview detail={template} />
       </details>}
       {action.error && <p role="alert" className="java-error">{action.error}</p>}
     </>}
       <div className="java-clinical-actions">
         {onCancel && <button type="button" className="btn secondary" disabled={action.busy} onClick={onCancel}>Hủy</button>}
-        {!data.error && !data.loading && <button className="btn primary" disabled={action.busy || !templates.length}>{action.busy ? "Đang lưu…" : "Lưu và mở phiếu khám"}</button>}
+        {!data.error && !data.loading && <button className="btn primary" disabled={action.busy}>{action.busy ? "Đang lưu…" : "Tạo bệnh án"}</button>}
       </div>
   </form></section>;
 }
@@ -230,7 +227,7 @@ function RecordPane({ id, person, section, visitId, onSection, onChange, onPatie
   if (!record) return <Loading />;
   const doctor = ["bac_si", "doctor"].includes(person.role_name);
   const patient = person.kind === "patient";
-  const admin = ["admin", "director"].includes(person.role_name);
+  const admin = person.role_name === "admin";
   const closed = ["completed", "done", "cancelled"].includes(record.status);
   const assigned = doctor && same(record.assigned_doctor_id, person.id);
   const canCancel = !closed && (admin || assigned || patient && ["pending", "draft"].includes(record.status));
@@ -282,7 +279,6 @@ function RecordPane({ id, person, section, visitId, onSection, onChange, onPatie
       </section>}
       {action.error && <p role="alert" className="java-error">{action.error}</p>}
     </header>
-    {record.chief_complaint?.includes("Hồ sơ thực hành ") && <p className="java-practice-notice">Hồ sơ thực hành · Dữ liệu tổng hợp</p>}
     {record.clinical_access === false ? <p className="java-empty">
       {doctor && record.status === "pending" && !record.assigned_doctor_id
         ? "Tiếp nhận bệnh án để xem phiếu của bệnh nhân và ghi nội dung phiên khám."

@@ -28,20 +28,13 @@ public class VaiTro {
     @Column(name = "mo_ta_vai_tro", columnDefinition = "TEXT")
     String moTaVaiTro;
 
-    @Column(name = "thoi_diem_tao", nullable = false, updatable = false)
+    @org.hibernate.annotations.Generated(event = {org.hibernate.generator.EventType.INSERT, org.hibernate.generator.EventType.UPDATE})
+    @Column(name = "thoi_diem_tao", insertable = false, updatable = false)
     OffsetDateTime thoiDiemTao;
 
-    @Column(name = "thoi_diem_cap_nhat", nullable = false)
+    @org.hibernate.annotations.Generated(event = {org.hibernate.generator.EventType.INSERT, org.hibernate.generator.EventType.UPDATE})
+    @Column(name = "thoi_diem_cap_nhat", insertable = false, updatable = false)
     OffsetDateTime thoiDiemCapNhat;
 
-    @PrePersist
-    protected void onCreate() {
-        this.thoiDiemTao = OffsetDateTime.now();
-        this.thoiDiemCapNhat = OffsetDateTime.now();
-    }
 
-    @PreUpdate
-    protected void onUpdate() {
-        this.thoiDiemCapNhat = OffsetDateTime.now();
-    }
 }

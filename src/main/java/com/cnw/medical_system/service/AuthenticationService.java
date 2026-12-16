@@ -42,7 +42,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import com.cnw.medical_system.dto.request.ChangePasswordRequest;
 import com.cnw.medical_system.dto.request.CreateStaffRequest;
 import com.cnw.medical_system.dto.request.ForgotPasswordRequest;
-import com.cnw.medical_system.service.TokenBlacklistService;
 import com.cnw.medical_system.service.OtpService;
 
 @Service
@@ -53,7 +52,7 @@ public class AuthenticationService {
     NguoiRepository nguoiRepository;
     BenhNhanRepository benhNhanRepository;
     VaiTroRepository vaiTroRepository;
-    TokenBlacklistService tokenBlacklistService;
+    SessionService sessions;
     OtpService otpService;
     Environment environment;
     JwtCredentials jwtCredentials;
@@ -65,20 +64,17 @@ public class AuthenticationService {
     LoginThrottle loginThrottle = new LoginThrottle();
 
     // Quên mật khẩu: kiểm tra số điện thoại và cấp mã OTP
-    @Transactional
-    public String forgotPassword(ForgotPasswordRequest request) {
-        // tìm tài khoản theo số điện thoại
+    public String forgotPassword(ForgotPasswordRequest request, String ip) {
         TaiKhoan taiKhoan = taiKhoanRepository.findByNguoi_SoDienThoai(request.getSoDienThoai())
                 .orElseThrow(() -> new RuntimeException("Số điện thoại chưa được đăng ký trên hệ thống"));
         if (!Boolean.TRUE.equals(taiKhoan.getTrangThaiHoatDong())) {
             throw new RuntimeException("Tài khoản của bạn hiện đang bị khóa ");
         }
-        otpService.send(request.getSoDienThoai());
+        otpService.send(taiKhoan.getTenDangNhap(), ip);
         return "Đã gửi hướng dẫn khôi phục";
     }
 
     // Đặt lại mật khẩu mới khi có mã OTP
-    @Transactional
     public String resetPassWord(ResetPasswordRequest request) {
         TaiKhoan taiKhoan = taiKhoanRepository.findByNguoi_SoDienThoai(request.getSoDienThoai())
                 .orElseThrow(() -> new RuntimeException("Số điện thoại chưa được đăng ký trên hệ thống"));
@@ -88,28 +84,19 @@ public class AuthenticationService {
         if (request.getMatKhauMoi().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
             throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Mật khẩu mới quá dài");
         }
-        // xác thực OTP
-        boolean isValid = otpService.validateOtp(request.getSoDienThoai(), request.getMaOtp());
-        if (!isValid)
-            throw new ApiContractException(HttpStatus.BAD_REQUEST, "9993", "Mã OTP không chính xác hoặc đã hết hạn");
-        // mã hóa BCrypt mật khẩu mới và lưu lại
-        taiKhoan.setMatKhauMaHoa(passwordEncoder.encode(request.getMatKhauMoi()));
-        taiKhoanRepository.save(taiKhoan);
+        otpService.reset(taiKhoan.getTenDangNhap(), request.getMaOtp(), passwordEncoder.encode(request.getMatKhauMoi()));
         loginThrottle.clear(taiKhoan.getMaTaiKhoan());
         return "Đặt lại mật khẩu thành công ";
     }
 
     // Phương thức logout
     public String logout(HttpServletRequest request) {
-        // rút trực tiếp từ mẩu giấy đã dán từ filter ra
         Claims claims = (Claims) request.getAttribute("jwt_claims");
-        String token = (String) request.getAttribute("jwt_token");
-        if (claims == null || token == null) {
+        TaiKhoan account = (TaiKhoan) request.getAttribute("jwt_account");
+        if (claims == null || account == null) {
             throw new RuntimeException("Không tìm thấy thông tin phiên đăng nhập để đăng xuất");
         }
-        // Lấy ngày hết hạn đã được giải mã sẵn từ trước
-        Date expiryTime = claims.getExpiration();
-        tokenBlacklistService.blacklistToken(token, expiryTime);
+        sessions.revoke(claims.get("sid", Long.class), account.getMaTaiKhoan(), account.getNguoi().getMaNguoi());
         return "Đăng xuất thành công!";
     }
 
@@ -139,7 +126,7 @@ public class AuthenticationService {
         }
         VaiTro vaiTro = vaiTroRepository.findById(request.getMaVaiTro())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy vai trò"));
-        var staffRoles = java.util.Set.of("bac_si", "doctor", "dieu_duong", "nurse", "ky_thuat_vien", "technician");
+        var staffRoles = java.util.Set.of(MaydayAuthService.DOCTOR, MaydayAuthService.NURSE);
         if (!staffRoles.contains(vaiTro.getTenVaiTro().toLowerCase(java.util.Locale.ROOT))) {
             throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Vai trò không dành cho nhân viên y tế");
         }
@@ -157,12 +144,12 @@ public class AuthenticationService {
                 .matKhauMaHoa(passwordEncoder.encode(request.getMatKhau())).trangThaiHoatDong(true).build();
 
         taiKhoan = taiKhoanRepository.save(taiKhoan);
-        staffOrganization.assign(taiKhoan.getMaTaiKhoan(), request.getMaChiNhanh(), request.getMaKhoa(), request.getMaPhong());
+        staffOrganization.assign(nguoi.getMaNguoi(), request.getMaChiNhanh(), request.getMaKhoa(), request.getMaPhong());
         return staffOrganization.hydrate(userMapper.toUserAdminResponse(taiKhoan));
     }
 
     @Transactional
-    public String changePassword(ChangePasswordRequest request, HttpServletRequest httpRequest) {
+    public String changePassword(ChangePasswordRequest request) {
         // Kiểm tra xác nhận mật khẩu mới và mật khẩu xác nhận giống nhau không
         if (!request.getMatKhauMoi().equals(request.getMatKhauXacNhan()))
             throw new RuntimeException("Mật khẩu xác nhận không khớp với mật khẩu mới");
@@ -186,11 +173,7 @@ public class AuthenticationService {
         taiKhoan.setMatKhauMaHoa(passwordEncoder.encode(request.getMatKhauMoi()));
         taiKhoanRepository.save(taiKhoan);
 
-        // Vô hiệu hóa token cũ
-        Claims claims = (Claims) httpRequest.getAttribute("jwt_claims");
-        String token = (String) httpRequest.getAttribute("jwt_token");
-        if (claims != null && token != null)
-            tokenBlacklistService.blacklistToken(token, claims.getExpiration());
+        // Trigger trg_taikhoan_thu_hoi_phien của DB chung tự thu hồi mọi phiên đăng nhập của tài khoản.
         return "Đổi mật khẩu thành công!";
 
     }
@@ -211,8 +194,8 @@ public class AuthenticationService {
                 .trangThaiHoatDong(taiKhoan.getTrangThaiHoatDong()).build();
     }
 
-    @Transactional(readOnly = true)
-    public LoginResponse authenticate(LoginRequest request) {
+    @Transactional(noRollbackFor = RuntimeException.class)
+    public LoginResponse authenticate(LoginRequest request, String device, String ip) {
         String loginId = request.getTenDangNhap();
         boolean legacyDemoPhone = request.isPhoneInput() && loginId.matches("^000[0-9]{7}$")
                 && environment.getProperty("mayday.demo.legacy-phone-login", Boolean.class, false);
@@ -235,7 +218,7 @@ public class AuthenticationService {
         }
         loginThrottle.clear(accountId);
         // 4.Sinh JWT token
-        String token = generateToken(taiKhoan);
+        String token = generateToken(taiKhoan, sessions.open(taiKhoan, device, ip));
         // 5. trả về kết quả
         return LoginResponse.builder()
                 .token(token)
@@ -279,7 +262,7 @@ public class AuthenticationService {
             } else if ("female".equals(request.getGioiTinh())) {
                 normalizedGender = "Nu";
             } else if ("other".equals(request.getGioiTinh())) {
-                normalizedGender = "Kh";
+                normalizedGender = null;
             } else {
                 throw new ApiContractException(HttpStatus.BAD_REQUEST, "1004", "Giới tính không hợp lệ");
             }
@@ -305,15 +288,17 @@ public class AuthenticationService {
                 "Tài khoản tạm thời bị khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau 15 phút.");
     }
 
-    private String generateToken(TaiKhoan taiKhoan) {
+    private String generateToken(TaiKhoan taiKhoan, SessionService.Opened session) {
+        long dayLater = System.currentTimeMillis() + 1000L * 60 * 60 * 24;
+        long expires = Math.min(dayLater, session.expiresAt().toInstant().toEpochMilli());
         return Jwts.builder()
                 .id(UUID.randomUUID().toString())
                 .subject(taiKhoan.getTenDangNhap())
                 .claim("userId", taiKhoan.getMaTaiKhoan())
-                .claim("ver", jwtCredentials.version(taiKhoan))
+                .claim("sid", session.id())
                 .claim("role", taiKhoan.getVaiTro() != null ? taiKhoan.getVaiTro().getTenVaiTro() : "")
                 .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + 1000 * 60 * 60 * 24))
+                .expiration(new Date(expires))
                 .signWith(jwtCredentials.signingKey()).compact();
     }
 }

@@ -53,6 +53,8 @@ public class PermissionService {
     public PermissionListResponse getAllPermissions() {
         checkAdminPermission();
         List<PermissionResponse> list = quyenHanRepository.findAll(Sort.by("maQuyenHan").ascending()).stream()
+                .filter(permission -> !com.cnw.medical_system.controller.EndpointPermissionController.RULE_GROUP
+                        .equals(permission.getNhomQuyen()))
                 .map(this::toPermissionResponse).toList();
         return PermissionListResponse.builder().data(list).build();
     }
@@ -83,7 +85,6 @@ public class PermissionService {
             validateNoXss(request.getDescription());
             quyenHan.setMoTa(request.getDescription());
         }
-        quyenHan.setThoiDiemCapNhat(LocalDateTime.now());
         quyenHan = quyenHanRepository.save(quyenHan);
         return toPermissionResponse(quyenHan);
     }
