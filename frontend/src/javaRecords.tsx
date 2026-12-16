@@ -4,7 +4,7 @@ import { api, date, query, send } from "./api";
 import { ScreeningForm, type ScreeningResult } from "./javaRecordForms";
 import { TemplatePreview, type TemplateDetail } from "./javaTemplates";
 import { JavaClinical } from "./javaClinical";
-import { items, useAction, type Key, type Listing, type Person } from "./javaCommon";
+import { items, recordTitle, useAction, type Key, type Listing, type Person } from "./javaCommon";
 import { type ClinicalSection } from "./javaModuleRoutes";
 import { JavaPagination } from "./javaPatients";
 import { ErrorState, Loading, useData } from "./ui";
@@ -127,7 +127,7 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
             {rows.map(record => <button key={record.medical_record_id} onClick={() => showRecord(record.medical_record_id)}
               aria-pressed={same(selected, record.medical_record_id)}>
               <span><strong>{patient ? recordTitle(record.record_type) : record.patient_name}</strong>
-                <small>{patient ? date(record.created_at) : recordTitle(record.record_type)} · BA-{record.medical_record_id}</small></span>
+                <small>{patient ? (record.created_at ? date(record.created_at) : "Mới tạo") : recordTitle(record.record_type)} · BA-{record.medical_record_id}</small></span>
               <span className="java-status" data-status={record.status}>{statuses[record.status] ?? record.status}</span>
               <ArrowRight size={16} aria-hidden="true" />
             </button>)}
@@ -143,9 +143,6 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
   </section>;
 }
 
-function recordTitle(type?: string) {
-  return type === "CAP" ? "Mề đay cấp" : type === "MAN" ? "Mề đay mạn" : type === "TUY_CHINH" ? "Bệnh án theo mẫu" : "Hồ sơ khám";
-}
 
 export function PatientRecordAction({ patient, onSaved }: {
   patient: { id: Key; full_name: string }; onSaved: (id: Key) => void;
@@ -250,7 +247,7 @@ function RecordPane({ id, person, section, visitId, onSection, onChange, onPatie
         <div><dt>Bác sĩ phụ trách</dt><dd>{record.assigned_doctor_name
           ? <>{record.assigned_doctor_name}<small>Mã {record.assigned_doctor_id}</small></>
           : "Chưa tiếp nhận"}</dd></div>
-        <div><dt>Ngày mở hồ sơ</dt><dd>{date(record.created_at)}</dd></div>
+        {record.created_at && <div><dt>Ngày mở hồ sơ</dt><dd>{date(record.created_at)}</dd></div>}
         <div><dt>Ngày hẹn tái khám</dt><dd>{record.follow_up_date ? date(record.follow_up_date) : "Chưa đặt lịch"}</dd></div>
         {record.accepted_at && <div><dt>Ngày tiếp nhận</dt><dd>{date(record.accepted_at)}</dd></div>}
         {record.completed_at && <div><dt>Ngày hoàn tất</dt><dd>{date(record.completed_at)}</dd></div>}

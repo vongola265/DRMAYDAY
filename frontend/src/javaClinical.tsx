@@ -93,7 +93,8 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
       : tab === "attachments" ? <RecordAttachments record={record.medical_record_id} actorId={person.account_id ?? person.id} editable={canEditMedia} />
       : data.error ? <ErrorState error={data.error} retry={data.reload} /> : data.loading || !data.data ? <Loading /> : <>
       {tab === "exam" && (editable ? <ExamForm key={draftKey}
-        value={{ ...(followUp ? {} : record), ...drafts[draftKey] }}
+        value={{ ...(followUp ? {} : latest ? { examination: latest.summary ?? undefined, diagnosis: latest.diagnosis ?? undefined,
+          instructions: latest.instructions ?? undefined, follow_up_date: latest.follow_up_date ?? undefined } : record), ...drafts[draftKey] }}
         onChange={(key, value) => setDrafts(previous => ({ ...previous, [draftKey]: { ...previous[draftKey], [key]: value } }))}
         latest={latest} followUp={followUp} template={template} onOpenAnswers={() => go("answers")}
         onCancelFollowUp={() => { clearDraft(); setFollowUp(false); go("visits"); }} onVisitList={() => go("visits")} onTab={go}

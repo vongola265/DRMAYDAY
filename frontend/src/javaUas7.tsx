@@ -38,9 +38,9 @@ function WeekChart({ patientId, today, revision, savedDay }: { patientId: Key; t
         <ChevronLeft size={18} aria-hidden="true" />
       </button>
       <label>Ngày kết thúc<input type="date" name="week_end" max={today} key={end} defaultValue={end} required /></label>
-      <button className="btn primary">Xem tuần</button>
       <button type="button" className="btn secondary" aria-label="Tiến 7 ngày" disabled={end >= today}
         onClick={() => setEnd([moveDays(end, 7), today].sort()[0])}><ChevronRight size={18} aria-hidden="true" /></button>
+      <button className="btn primary">Xem tuần</button>
     </form>
     {result.error ? <ErrorState error={result.error} retry={result.reload} /> : !week ? <Loading /> : <>
       <dl className="java-week-summary">

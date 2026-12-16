@@ -2456,7 +2456,10 @@ dd {
   .java-patient-details, .java-patient-form { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 520px) {
-  .java-nav { flex-wrap: wrap; gap: 0 14px; }
+  /* Thanh điều hướng một hàng, vuốt ngang thay vì xếp 3 dòng chiếm nửa màn hình */
+  .java-nav { flex-wrap: nowrap; gap: 0 14px; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .java-nav::-webkit-scrollbar { display: none; }
+  .java-nav a { white-space: nowrap; flex: none; }
   .java-field-grid { grid-template-columns: minmax(0, 1fr); }
   .java-form-section { padding-inline: 16px; }
   .java-file-icon { width: 40px; height: 40px; }
@@ -2926,3 +2929,15 @@ details.java-template-group > summary { display: list-item; padding: 3px 0; }
   .java-record-list button > svg { justify-self: end; }
   .java-flow-actions > .btn, .java-form-actions > .btn { white-space: normal; }
 }
+
+/* Thư viện mẫu: tiêu đề dạng thẻ, nhãn trạng thái thay cho dấu ▶ mặc định */
+details.java-template-group > summary.java-template-head { display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer; padding: 4px 0; }
+summary.java-template-head::-webkit-details-marker { display: none; }
+summary.java-template-head > span:first-child { display: grid; gap: 2px; flex: 1; min-width: 0; margin: 0; color: inherit; font-size: inherit; }
+summary.java-template-head small { color: #425d60; font-size: .82rem; }
+summary.java-template-head svg { color: #425d60; transition: transform .15s ease; flex: none; }
+details[open] > summary.java-template-head svg { transform: rotate(180deg); }
+.java-status[data-status="DANG_DUNG"] { background: #dcf1ec; color: #135d52; }
+.java-status[data-status="NHAP"] { background: #faeed9; color: #724d19; }
+.java-status[data-status="NGUNG_DUNG"] { background: #edf1f2; color: #5b6b70; }
+@media (prefers-reduced-motion: reduce) { summary.java-template-head svg { transition: none; } }

@@ -96,7 +96,8 @@ export function JavaWorkspace({ login, logo }: {
     <main id="java-content" className="java-width java-body">
       <nav className="java-nav" aria-label="Điều hướng chính">
         {visible.map(({ key, label, icon: Icon }) => <a key={key} href={modulePaths[key]}
-          aria-current={module === key ? "page" : undefined} onClick={event => follow(event, modulePaths[key])}>
+          aria-current={module === key ? "page" : undefined} onClick={event => follow(event, modulePaths[key])}
+          ref={module === key ? (link: HTMLAnchorElement | null) => link?.scrollIntoView?.({ block: "nearest", inline: "nearest" }) : undefined}>
           <Icon size={17} aria-hidden="true" /> {label}
         </a>)}
       </nav>

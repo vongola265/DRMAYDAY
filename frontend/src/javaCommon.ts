@@ -32,3 +32,8 @@ export function useAction() {
   }
   return { run, busy, error, clearError: () => setError("") };
 }
+
+/** Tên loại bệnh án hiển thị cho người dùng. */
+export function recordTitle(type?: string) {
+  return type === "CAP" ? "Mề đay cấp" : type === "MAN" ? "Mề đay mạn" : type === "TUY_CHINH" ? "Bệnh án theo mẫu" : "Hồ sơ khám";
+}

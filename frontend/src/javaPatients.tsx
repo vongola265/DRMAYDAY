@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Activity, ArrowLeft, ArrowRight, CalendarDays, ContactRound, MapPin, Plus, Search, SlidersHorizontal, ShieldCheck, UserRound, UsersRound, X } from "lucide-react";
 import { api, date, query, send } from "./api";
-import { items, type Listing } from "./javaCommon";
+import { items, recordTitle, type Listing } from "./javaCommon";
 import { ErrorState, Loading, useData } from "./ui";
 
 type PatientId = number | string;
@@ -380,7 +380,7 @@ function ActivePatientRecords({ patientId, onRecord }: { patientId: PatientId; o
     <header className="java-panel-title"><h2>Bệnh án đang mở</h2></header>
     {data.error ? <ErrorState error={data.error} retry={data.reload} /> : data.loading ? <Loading /> :
       records.length ? <ul>{records.map(record => <li key={record.medical_record_id}>
-        <div><strong>BA-{record.medical_record_id} · {record.record_type === "CAP" ? "Mề đay cấp" : "Mề đay mạn"}</strong>
+        <div><strong>BA-{record.medical_record_id} · {recordTitle(record.record_type)}</strong>
           <p>{record.status === "pending" ? "Chờ tiếp nhận" : "Đang theo dõi"}
             {record.follow_up_date && " · Hẹn tái khám " + date(record.follow_up_date)}</p></div>
         <button className="btn secondary" type="button" onClick={() => onRecord(record.medical_record_id)}>
@@ -404,7 +404,7 @@ function VisitHistory({ visits, onRecord }: { visits: ReturnType<typeof useData<
               <h3><time dateTime={visit.visit_date}>{date(visit.visit_date)}</time></h3>
               <span>Phiên khám {visit.visit_number}</span>
             </div>
-            <p className="java-visit-record">{visit.record_type === "CAP" ? "Mề đay cấp" : "Mề đay mạn"} · BA-{visit.medical_record_id}</p>
+            <p className="java-visit-record">{recordTitle(visit.record_type)} · BA-{visit.medical_record_id}</p>
             <Facts rows={[["Bác sĩ", visit.doctor_name], ["Mã bác sĩ", String(visit.doctor_id)]]} />
             {visit.summary && <p>{visit.summary}</p>}
             {visit.diagnosis && <p><strong>Chẩn đoán</strong> · {visit.diagnosis}</p>}

@@ -214,7 +214,7 @@ public class AuthenticationService {
         if (loginThrottle.isLocked(accountId, Instant.now())) throw temporarilyLocked();
         if (!passwordEncoder.matches(request.getMatKhau(), taiKhoan.getMatKhauMaHoa())) {
             if (loginThrottle.recordFailure(accountId, Instant.now())) throw temporarilyLocked();
-            throw new RuntimeException("Tên đăng nhập hoặc mật khẩu không chính xác");
+            throw new RuntimeException("Số điện thoại hoặc mật khẩu không chính xác");
         }
         loginThrottle.clear(accountId);
         // 4.Sinh JWT token

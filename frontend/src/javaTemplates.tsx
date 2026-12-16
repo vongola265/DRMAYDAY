@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api, send } from "./api";
 import { useAction } from "./javaCommon";
@@ -51,8 +52,7 @@ export function TemplatePreview({ detail }: { detail: TemplateDetail }) {
   const questions = sections.flatMap(section => section.questions ?? []);
   return <div className="java-editor java-template-preview">
     {detail.description && <p>{detail.description}</p>}
-    {questions.length ? <p className="java-form-meta">{sections.length} phần · {questions.length} câu hỏi
-      {detail.version && " · Phiên bản " + detail.version}</p> : <p className="java-empty">Mẫu chưa có câu hỏi.</p>}
+    {questions.length ? <p className="java-form-meta">{sections.length} phần · {questions.length} câu hỏi</p> : <p className="java-empty">Mẫu chưa có câu hỏi.</p>}
     {sections.map(section => <details className="java-template-group" key={section.section_id}>
       <summary><strong>{section.title}</strong><span>{section.questions?.length ?? 0} câu</span></summary>
       <ol>{sorted(section.questions).map(question => <li key={question.question_id}>
@@ -207,9 +207,8 @@ function TemplateStatus({ detail, onSaved }: { detail: TemplateDetail; onSaved: 
   const owner = detail.owned !== false;
   const update = (body: unknown) => action.run(async () => { await send(path, "PUT", body); onSaved(); });
   return <div className="java-editor">
-    <p className="java-form-meta">{detail.code_template} · Phiên bản {detail.version} · {statusLabels[detail.status ?? ""] ?? detail.status}
-      {detail.template_type === "BENH_AN" && " · " + (detail.sharing === "CONG_KHAI" ? "Công khai" : "Riêng tư")}
-      {detail.author_name && " · " + detail.author_name}</p>
+    {detail.author_name && <p className="java-form-meta">Tác giả: {detail.author_name}
+      {detail.template_type === "BENH_AN" && " · " + (detail.sharing === "CONG_KHAI" ? "Công khai" : "Riêng tư")}</p>}
     {owner && <div className="java-flow-actions">
       {detail.status === "NHAP" && <button type="button" className="btn primary" disabled={action.busy}
         onClick={() => void update({ status: "DANG_DUNG" })}>Phát hành mẫu</button>}
@@ -260,9 +259,12 @@ export function TemplateLibrary({ admin }: { admin: boolean }) {
         const key = String(row.id ?? row.code_template);
         return <details className="java-card java-template-group" key={key} open={open === key}
           onToggle={event => event.currentTarget.open ? setOpen(key) : open === key && setOpen(null)}>
-          <summary><strong>{row.name}</strong>
-            <span>{row.code_template} · v{row.version} · {statusLabels[row.status ?? ""] ?? row.status}
-              {row.owned === false && row.author_name && " · " + row.author_name}</span></summary>
+          <summary className="java-template-head">
+            <span><strong>{row.name}</strong>
+              <small>{row.code_template} · Phiên bản {row.version}
+                {row.sharing === "CONG_KHAI" && " · Công khai"}{row.owned === false && row.author_name && " · " + row.author_name}</small></span>
+            <span className="java-status" data-status={row.status}>{statusLabels[row.status ?? ""] ?? row.status}</span>
+            <ChevronDown size={18} aria-hidden="true" /></summary>
           {open === key && <>
             {row.owned === false && !admin && <CopyTemplate id={key} onCopied={id => { data.reload(); setOpen(id); }} />}
             {row.owned !== false && row.template_type === "BENH_AN" && row.status !== "NHAP" &&
