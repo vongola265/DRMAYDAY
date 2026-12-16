@@ -54,7 +54,7 @@ function WorkspacePreview() {
     if (!element) return;
     let active = true;
     let dispose: (() => void) | undefined;
-    const path = "/taste/moments/moments.js";
+    const path = new URL("/taste/moments/moments.js", window.location.origin).href;
     import(/* @vite-ignore */ path)
       .then(({ mount }) => active && mount(element))
       .then((moment) => {
@@ -150,7 +150,7 @@ function Login({
     [showPassword, setShowPassword] = useState(false);
   const canRecover = !!openRecovery;
   useEffect(() => {
-    const path = "/taste/motion/motion.js";
+    const path = new URL("/taste/motion/motion.js", window.location.origin).href;
     import(/* @vite-ignore */ path).then(({ init }) => init()).catch(() => {});
   }, []);
   async function login(p: string, pw: string) {
@@ -215,7 +215,7 @@ function Login({
             <div className="login-layout hero-text grid">
               <div className="login-form-area hero__text">
                 <div className="login-form">
-                  <h1 id="login-title">{recovering ? "Quên mật khẩu" : <>
+                  <h1 id="login-title" data-enter-whole>{recovering ? "Quên mật khẩu" : <>
                     Quản lý<br className="login-break" /> khám bệnh
                   </>}</h1>
                   {recovering && <p>Khôi phục mật khẩu bằng số điện thoại đã đăng ký.</p>}
@@ -237,7 +237,8 @@ function Login({
                       inputMode="tel"
                       required
                       value={phone}
-                      onChange={(event) => setPhone(event.target.value)}
+                      disabled={busy}
+                      onChange={(event) => { setPhone(event.target.value); setError(""); }}
                     />
                     <label htmlFor="login-password">Mật khẩu</label>
                     <div className="password-field">
@@ -248,11 +249,13 @@ function Login({
                         autoComplete="current-password"
                         required
                         value={password}
-                        onChange={(event) => setPassword(event.target.value)}
+                        disabled={busy}
+                        onChange={(event) => { setPassword(event.target.value); setError(""); }}
                       />
                       <button
                         type="button"
                         className="icon-btn"
+                        disabled={busy}
                         aria-label={
                           showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"
                         }
@@ -275,12 +278,14 @@ function Login({
                       disabled={busy}
                     >
                       {busy && <LoaderCircle className="spin" size={17} />}
-                      Đăng nhập <ArrowRight size={18} />
+                      {busy ? "Đang đăng nhập…" : "Đăng nhập"} <ArrowRight size={18} />
                     </button>
                   </form>}
-                  {canRecover && !recovering && <button type="button" className="java-recovery-link"
-                    onClick={() => { setError(""); setPassword(""); openRecovery?.(true); }}>Quên mật khẩu?</button>}
-                  {canRecover && !recovering && <a className="java-recovery-link java-signup-link" href="/signup">Đăng ký tài khoản</a>}
+                  {canRecover && !recovering && <div className="login-account-actions">
+                    <button type="button" className="java-recovery-link"
+                      onClick={() => { setError(""); setPassword(""); openRecovery?.(true); }}>Quên mật khẩu?</button>
+                    <a className="java-recovery-link" href="/signup">Đăng ký tài khoản</a>
+                  </div>}
                 </div>
               </div>
               <WorkspacePreview />

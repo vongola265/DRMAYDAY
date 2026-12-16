@@ -209,11 +209,11 @@ function CreateRecord({ patientId, patientName, onSaved, onCancel }: {
         <TemplatePreview detail={template} />
       </details>}
       {action.error && <p role="alert" className="java-error">{action.error}</p>}
+    </>}
       <div className="java-clinical-actions">
         {onCancel && <button type="button" className="btn secondary" disabled={action.busy} onClick={onCancel}>Hủy</button>}
-        <button className="btn primary" disabled={action.busy || !templates.length}>{action.busy ? "Đang lưu…" : "Lưu và mở phiếu khám"}</button>
+        {!data.error && !data.loading && <button className="btn primary" disabled={action.busy || !templates.length}>{action.busy ? "Đang lưu…" : "Lưu và mở phiếu khám"}</button>}
       </div>
-    </>}
   </form></section>;
 }
 

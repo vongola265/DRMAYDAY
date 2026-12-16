@@ -216,8 +216,10 @@ export function ImageForm({ label, fields, onUpload }: {
     const file = values.get("file");
     if (file instanceof File) void action.run(async () => { await onUpload(file, values); form.reset(); });
   }}>
+    <fieldset className="java-form-fields" disabled={action.busy}>
     <label>Chọn ảnh<input type="file" accept={imageAccept} name="file" required /></label>
     {fields}<div><button className="btn primary" disabled={action.busy}>{label}</button></div>
+    </fieldset>
     {action.error && <p className="inline-error" role="alert">{action.error}</p>}
   </form>;
 }
@@ -267,14 +269,16 @@ export function RecordAttachments({ record, actorId, editable }: { record: Key; 
         setFiles([]); form.reset(); data.reload();
       });
     }}>
+      <fieldset className="java-form-fields" disabled={action.busy}>
       <label>Chọn ảnh<input name="files" type="file" accept={imageAccept} multiple required
-        onChange={event => { setFiles(Array.from(event.target.files ?? [])); setMessage(""); }} /></label>
+        onChange={event => { setFiles(Array.from(event.target.files ?? [])); setMessage(""); action.clearError(); }} /></label>
       <small>Tối đa 10 ảnh JPG, PNG hoặc WebP, tổng dung lượng 4 MB.</small>
       {!!files.length && <ul className="java-list">{files.map((file, index) => <li key={index}>{file.name}</li>)}</ul>}
       <label>Mô tả chung<input name="description" maxLength={255} /></label>
       <div><button className="btn primary" disabled={action.busy || !files.length}>
         {action.busy ? "Đang tải ảnh…" : files.length ? "Tải " + files.length + " ảnh" : "Tải ảnh lên"}
       </button></div>
+      </fieldset>
       {action.error && <p className="inline-error" role="alert">{action.error}</p>}
       {message && <p role="status">{message}</p>}
     </form>}

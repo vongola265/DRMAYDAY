@@ -302,6 +302,24 @@ input[type="radio"] {
 textarea {
   resize: vertical;
 }
+/* Reserve the same inset for single-select arrows in every form and filter. */
+:root select:not([multiple]):is(:not([size]), [size="1"]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-inline-end: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23536766' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 12px center;
+  background-size: 16px 16px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+@media (forced-colors: active) {
+  :root select:not([multiple]):is(:not([size]), [size="1"]) {
+    appearance: auto;
+    -webkit-appearance: auto;
+    background-image: none;
+  }
+}
 label > span {
   display: block;
   margin-bottom: var(--s-2);
@@ -431,12 +449,36 @@ label small {
   top: 2px;
 }
 .login-form .login-submit {
-  justify-content: flex-start;
+  justify-content: center;
+  position: relative;
   min-height: 48px;
+  padding-inline: 48px;
   margin-top: var(--s-2);
 }
 .login-submit > svg:last-child {
-  margin-left: auto;
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.login-submit > .spin {
+  position: absolute;
+  left: 16px;
+}
+.login-account-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-top: var(--s-2);
+}
+.login-account-actions .java-recovery-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  font-size: 14px;
 }
 .login-visual {
   display: flex;
@@ -2022,7 +2064,8 @@ dd {
   }
   .login-layout {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto auto;
+    align-content: start;
     gap: var(--s-5);
     padding-block: 74px var(--s-4);
   }
@@ -2053,10 +2096,10 @@ dd {
     align-items: flex-start;
   }
   .preview-position {
-    padding: var(--s-4) 0 0 var(--s-4);
+    padding: var(--s-4);
   }
   .preview-window {
-    width: calc(100% + 16px);
+    width: 100%;
     border-radius: var(--r);
   }
   .preview-window-bar {
@@ -2076,7 +2119,7 @@ dd {
     display: none;
   }
   .preview-data {
-    padding: var(--s-3) var(--s-6) var(--s-3) var(--s-3);
+    padding: var(--s-3);
   }
   .preview-title {
     margin-bottom: var(--s-2);
@@ -2282,11 +2325,11 @@ dd {
 .java-identity span { font-size: .8rem; color: #54666e; }
 .java-logout { flex-shrink: 0; }
 .java-body { padding-block: 24px 72px; }
-.java-nav { display: flex; gap: 20px; border-bottom: 1px solid #dce5e6; margin-bottom: 36px; }
+.java-nav { display: flex; flex-wrap: wrap; gap: 0 20px; border-bottom: 1px solid #dce5e6; margin-bottom: 36px; }
 .java-nav a { display: inline-flex; align-items: center; gap: 7px; color: #455861; background: transparent;
   border: 0; border-bottom: 3px solid transparent; padding: 10px 2px 14px; font: inherit; text-decoration: none; white-space: nowrap; }
 .java-nav a[aria-current] { border-bottom-color: #14766c; color: #0b6058; font-weight: 700; }
-.java-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.java-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 20px; }
 .java-heading h1 { margin: 0; font-size: clamp(2rem, 4.5vw, 3.4rem); letter-spacing: -.055em; line-height: 1.05; }
 .java-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-block: 0 18px; }
 .java-filters label, .java-form label { font-weight: 650; }
@@ -2315,8 +2358,13 @@ dd {
 .java-form > .btn { justify-self: start; }
 .java-page > .java-form { margin-bottom: 22px; }
 .java-form label { display: grid; gap: 6px; }
-.java-form :is(input,select,textarea), .java-filters select { width: 100%; min-height: 42px; color: inherit; background: #fff;
-  border: 1px solid #bacacb; border-radius: 7px; padding: 8px 10px; font: inherit; }
+.java-form label.java-flow-actions { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.java-form label, .java-field-grid > *, .java-facts > *,
+.java-settings-grid > *, .java-record-grid > *, .form-grid > * { min-width: 0; }
+.java-form label > small { margin-top: 0; font-weight: 400; }
+.java-form label > span { margin-bottom: 0; }
+.java-form :where(input:not([type="checkbox"]):not([type="radio"]),select,textarea), .java-filters select { width: 100%; min-height: 44px; color: inherit; background: #fff;
+  border: 1px solid #bacacb; border-radius: 7px; padding: 8px 10px; font: inherit; font-weight: 400; }
 .java-filters select { width: auto; }
 .java-score-form { grid-template-columns: repeat(3,minmax(0,1fr)) auto; }
 .java-score-form h2, .java-score-form .java-error { grid-column: 1 / -1; }
@@ -2335,6 +2383,9 @@ dd {
 @media (max-width: 520px) {
   .java-width { width: calc(100% - 28px); }
   .java-header-inner { min-height: 60px; gap: 9px; }
+  .java-header-inner { flex-wrap: wrap; padding-block: 12px; }
+  .java-header-inner > a { margin-right: auto; }
+  .java-header .java-identity { order: 1; flex-basis: 100%; margin-left: 0; }
   .java-identity { font-size: .85rem; }
   .java-header .btn { padding-inline: 8px; font-size: .76rem; }
   .java-logout svg { display: none; }
@@ -2367,7 +2418,7 @@ dd {
 .java-file-title { display: flex; align-items: center; gap: 14px; }
 .java-file-title h1 { margin: 0; font-size: clamp(1.8rem, 4.3vw, 3.1rem); letter-spacing: -.045em;
   line-height: 1.13; overflow-wrap: anywhere; }
-.java-file-title h1:focus { outline: none; }
+.java-file-title h1:focus-visible { outline: 2px solid var(--action); outline-offset: 4px; border-radius: 4px; }
 .java-file-icon, .java-visit-icon { display: grid; place-items: center; flex-shrink: 0; border-radius: 10px;
   background: #d7eae5; color: #0b6058; }
 .java-file-icon { width: 50px; height: 50px; }
@@ -2517,7 +2568,7 @@ dd {
 .java-record-list button[aria-pressed="true"] { box-shadow: inset 3px 0 #14766c; }
 .java-record-list button > span:first-child { overflow-wrap: anywhere; }
 .java-profile-layout, .java-administration, .java-uas-layout { display: grid; gap: 20px; align-items: start; }
-.java-profile-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.java-profile-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .java-profile-layout .java-staff-profile { max-width: none; }
 .java-profile-identity { display: grid; gap: 10px; background: #e9f5f1; border-color: #c8e4dd; }
 .java-profile-identity h2 { margin: 0 0 4px; overflow-wrap: anywhere; }
@@ -2582,12 +2633,11 @@ dd {
   .java-staff-profile .java-facts { gap: 12px; }
 }
 
-.java-settings-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:start;gap:20px}
+.java-settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:20px}
 .java-settings-grid .java-form,.java-signup .java-form{margin-top:16px}
 .java-signup{max-width:560px}
 .java-signup .java-card{margin-top:20px}
 .java-signup h1{margin:0 0 12px}
-.java-signup-link{margin-inline-start:16px}
 .java-flow-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .java-editor{display:grid;gap:16px;margin-block:18px;padding-top:16px;border-top:1px solid var(--line,#d9e1eb)}
 .java-editor h3,.java-editor h4{margin:0}
@@ -2595,7 +2645,7 @@ dd {
 .java-editor summary{cursor:pointer;font-weight:650}
 .java-editor ul:not(.java-list){padding-left:22px}
 .java-editor .java-form{margin:0}
-@media(max-width:720px){.java-settings-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:780px){.java-settings-grid{grid-template-columns:minmax(0,1fr)}}
 .java-inline-link{border:0;background:none;color:var(--ink,#182638);padding:0;text-align:left;font:inherit;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:.2em}
 .java-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .java-list>li{border-bottom:1px solid #e5ebf2;padding:8px 0}
@@ -2630,6 +2680,7 @@ dd {
 .java-record-search{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
 .java-record-search .java-directory-search{flex:1 1 210px;min-height:42px}
 .java-record-search label:has(select){display:grid;gap:4px;font-size:.85rem}
+.java-record-search label:has(select){flex:1 1 150px;min-width:0}
 .java-record-search select{min-height:42px}
 .java-record-controls .java-record-toolbar{margin:0}
 .java-inbox .java-record-filters{margin-bottom:12px}
@@ -2844,3 +2895,34 @@ details.java-template-group > summary { display: list-item; padding: 3px 0; }
 .java-staff-assignment { border: 1px solid var(--java-line); border-radius: 8px; padding: 10px 12px; }
 .java-staff-assignment > summary { font-weight: 700; }
 .java-staff-assignment > .java-form { margin-top: 10px; }
+
+/* Page sections share a vertical rhythm instead of relying on card margins. */
+.java-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+  min-width: 0;
+}
+.java-page > *, .java-page > .java-form, .java-page > .java-heading {
+  min-width: 0;
+  margin-block: 0;
+}
+.java-page > :is(button, a) { align-self: flex-start; }
+.java-form-fields { display: grid; gap: 13px; min-width: 0; border: 0; margin: 0; padding: 0; }
+.java-record-index-title { align-items: center; min-height: 28px; margin-bottom: 12px; }
+.java-record-summary > .java-flow-actions:not(:empty) { margin-top: 16px; }
+.java-staff-offices > p { margin-top: 12px; }
+.java-patient-details > .java-editor { margin: 0; padding: 0; border: 0; }
+.java-record-filters { align-items: center; }
+.java-record-filters > strong { flex-basis: 100%; }
+.java-record-list button > svg { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .java-page { gap: 20px; }
+  .java-record-search > .java-directory-search { flex-basis: 100%; }
+  .java-record-search > .btn { flex: 1 1 auto; }
+  .java-record-list button { grid-template-columns: minmax(0, 1fr) auto; }
+  .java-record-list button > span:first-child { grid-column: 1 / -1; }
+  .java-record-list button > .java-status { justify-self: start; }
+  .java-record-list button > svg { justify-self: end; }
+  .java-flow-actions > .btn, .java-form-actions > .btn { white-space: normal; }
+}

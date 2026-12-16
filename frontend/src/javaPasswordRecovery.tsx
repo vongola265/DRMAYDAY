@@ -37,15 +37,15 @@ export function JavaPasswordRecovery({ initialPhone, onBack }: { initialPhone: s
   return <form aria-label="Khôi phục mật khẩu" className="java-recovery" key={step} onSubmit={submit}>
     <label htmlFor="login-phone">Số điện thoại</label>
     <input id="login-phone" name="phone" type="tel" autoComplete="tel-national" pattern="0[35789][0-9]{8}"
-      value={phone} onChange={event => setPhone(event.target.value)} readOnly={step === "reset"} required />
+      value={phone} disabled={busy} onChange={event => { setPhone(event.target.value); setError(""); }} readOnly={step === "reset"} required />
     {step === "reset" && <>
       <p role="status">Nhập mã gồm 6 chữ số đã gửi qua SMS.</p>
       <label htmlFor="recovery-otp">Mã OTP</label>
-      <input id="recovery-otp" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required />
+      <input id="recovery-otp" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" disabled={busy} required />
       <label htmlFor="recovery-password">Mật khẩu mới</label>
-      <input id="recovery-password" name="new_password" type="password" autoComplete="new-password" minLength={6} maxLength={64} required />
+      <input id="recovery-password" name="new_password" type="password" autoComplete="new-password" minLength={6} maxLength={64} disabled={busy} required />
       <label htmlFor="recovery-confirm">Xác nhận mật khẩu mới</label>
-      <input id="recovery-confirm" name="confirm_password" type="password" autoComplete="new-password" minLength={6} maxLength={64} required />
+      <input id="recovery-confirm" name="confirm_password" type="password" autoComplete="new-password" minLength={6} maxLength={64} disabled={busy} required />
     </>}
     {error && <p className="inline-error" role="alert">{error}</p>}
     <button className="btn primary login-submit" disabled={busy}>

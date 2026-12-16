@@ -108,7 +108,11 @@ export function JavaPatientDirectory({ onSelect }: { onSelect: (id: PatientId) =
         <Plus size={18} aria-hidden="true" /> Tạo bệnh nhân
       </button>}
     </div>
-    {creating ? <CreatePatient onCancel={() => setCreating(false)} onSaved={onSelect} /> : <>
+    {creating ? <CreatePatient onCancel={() => setCreating(false)} onSaved={id => {
+      setCreating(false);
+      patients.reload();
+      onSelect(id);
+    }} /> : <>
       <form className="java-card java-patient-search" onSubmit={event => {
         event.preventDefault();
         if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") !== "apply") {

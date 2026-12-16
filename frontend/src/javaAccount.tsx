@@ -55,14 +55,16 @@ export function AccountSettings({ patient, onSaved }: { patient: boolean; onSave
     <section className="java-card">
       <h2>Chỉnh sửa thông tin</h2>
       {data.error ? <ErrorState error={data.error} retry={data.reload} /> : !profile ? <Loading /> :
-        <form className="java-form" onSubmit={update}>
+        <form className="java-form" onSubmit={update} onChange={() => { setProfileSaved(false); edit.clearError(); }}>
+          <fieldset className="java-form-fields" disabled={edit.busy}>
           {patient && <label>Số điện thoại đăng nhập<input type="tel" value={profile.phone ?? ""} readOnly /></label>}
           <label>Họ và tên<input name="full_name" required maxLength={100} autoComplete="name" defaultValue={profile.full_name} /></label>
           <label>Giới tính<select name="gender" defaultValue={/^(nu|nữ|female)$/i.test(profile.gender ?? "") ? "female"
-            : /^(nam|male)$/i.test(profile.gender ?? "") ? "male" : ""}>
-            <option value="">Chưa khai báo</option><option value="male">Nam</option><option value="female">Nữ</option>
+            : /^(nam|male)$/i.test(profile.gender ?? "") ? "male" : /^(kh|khác|other)$/i.test(profile.gender ?? "") ? "other" : ""}>
+            <option value="">Chưa khai báo</option><option value="male">Nam</option><option value="female">Nữ</option><option value="other">Khác</option>
           </select></label>
-          <label>Ngày sinh<input type="date" name="date_of_birth" defaultValue={profile.date_of_birth} /></label>
+          <label>Ngày sinh<input type="date" name="date_of_birth" defaultValue={profile.date_of_birth}
+            max={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" })} /></label>
           {!patient && <label>Nơi làm việc tự khai
             <input id="profile-work-place" name="work_place" maxLength={255} aria-describedby="profile-work-place-help"
               autoComplete="organization" defaultValue={profile.work_place ?? ""} />
@@ -75,17 +77,20 @@ export function AccountSettings({ patient, onSaved }: { patient: boolean; onSave
           {edit.error && <p role="alert" className="inline-error">{edit.error}</p>}
           {profileSaved && <p role="status">Đã cập nhật thông tin.</p>}
           <div><button className="btn primary" disabled={edit.busy}>Lưu thông tin</button></div>
+          </fieldset>
         </form>}
     </section>
     <section className="java-card">
       <h2>Đổi mật khẩu</h2>
-      <form className="java-form" onSubmit={changePassword}>
+      <form className="java-form" onSubmit={changePassword} onChange={() => { setPasswordSaved(false); password.clearError(); }}>
+        <fieldset className="java-form-fields" disabled={password.busy}>
         <label>Mật khẩu hiện tại<input name="old_password" type="password" required autoComplete="current-password" /></label>
         <label>Mật khẩu mới<input name="new_password" type="password" minLength={6} required autoComplete="new-password" /></label>
         <label>Nhập lại mật khẩu mới<input name="confirm_password" type="password" minLength={6} required autoComplete="new-password" /></label>
         {password.error && <p role="alert" className="inline-error">{password.error}</p>}
         {passwordSaved && <p role="status">Đã đổi mật khẩu.</p>}
         <div><button className="btn secondary" disabled={password.busy}>Đổi mật khẩu</button></div>
+        </fieldset>
       </form>
     </section>
   </div>;
@@ -99,7 +104,7 @@ export function PatientSignup() {
     <section className="java-card">
       <h1>Đăng ký tài khoản bệnh nhân</h1>
       {complete ? <p role="status">Tài khoản đã được tạo. <a href="/">Đăng nhập để mở hồ sơ</a>.</p> :
-        <form className="java-form" onSubmit={event => {
+        <form className="java-form" onChange={action.clearError} onSubmit={event => {
           event.preventDefault();
           const values = Object.fromEntries(new FormData(event.currentTarget));
           void action.run(async () => {
@@ -110,12 +115,14 @@ export function PatientSignup() {
             setComplete(true);
           });
         }}>
+          <fieldset className="java-form-fields" disabled={action.busy}>
           <label>Họ và tên<input name="full_name" required maxLength={100} autoComplete="name" /></label>
           <label>Số điện thoại<input name="phone" type="tel" required pattern="0[35789][0-9]{8}" autoComplete="tel" /></label>
           <label>Mật khẩu<input name="password" type="password" required minLength={6} maxLength={64} autoComplete="new-password" /></label>
           <label>Nhập lại mật khẩu<input name="confirm_password" type="password" required minLength={6} maxLength={64} autoComplete="new-password" /></label>
           {action.error && <p className="inline-error" role="alert">{action.error}</p>}
           <div><button className="btn primary" disabled={action.busy}>Đăng ký</button></div>
+          </fieldset>
         </form>}
     </section>
   </main>;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 export type Key = string | number;
 export type Person = { id: Key; full_name: string; phone: string; role_name: string; kind: "patient" | "staff" };
@@ -15,7 +15,10 @@ export const items = <T,>(value: Listing<T> | null | undefined): T[] =>
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const running = useRef(false);
   async function run(action: () => Promise<unknown>) {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setError("");
     try {
@@ -23,8 +26,9 @@ export function useAction() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể lưu dữ liệu.");
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }
-  return { run, busy, error };
+  return { run, busy, error, clearError: () => setError("") };
 }

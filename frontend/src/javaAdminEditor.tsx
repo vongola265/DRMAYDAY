@@ -76,7 +76,11 @@ export function AdminEditor({ catalog, label, row, organization, focusPermission
         { value: "CAP", label: "Mề đay cấp" }, { value: "MAN", label: "Mề đay mạn" },
       ] }, description, { key: "version", label: "Phiên bản", pattern: "[0-9]+(\\.[0-9]+){0,2}" }, ...(id == null ? [] : [status])],
   };
-  if (detail.error) return <ErrorState error={detail.error} retry={detail.reload} />;
+  if (detail.error) return <section className="java-editor">
+    <div className="java-panel-title"><h3>Không mở được mục chỉnh sửa</h3>
+      <button className="btn secondary" type="button" onClick={onClose}>Đóng</button></div>
+    <ErrorState error={detail.error} retry={detail.reload} />
+  </section>;
   if (detail.loading && id != null && !detail.data || choices.loading && !choices.data) return <Loading />;
   const canDelete = id != null && catalog !== "roles";
   const roleName = value?.name ?? "";
