@@ -66,17 +66,27 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
     [status, Number((await api<Listing<RecordRow>>("/medical_records/all" + query({ status, page: 1, limit: 1 })) as { total?: number }).total ?? 0)]))) as Record<string, number>,
     [patient, listing.data]);
   const queue = filter.length === 1 ? filter[0] : filter.length ? "custom" : "";
+  const chipOnly = !patient && queueStatuses.includes(queue) && !types.length;
   function showQueue(status: string) {
     setFilter(status ? [status] : []); setDraftStatus(status ? [status] : []); resetSelection();
   }
   const position = rows.findIndex(row => same(row.medical_record_id, selected));
   const previous = position > 0 ? rows[position - 1].medical_record_id : undefined;
   const next = position >= 0 && position < rows.length - 1 ? rows[position + 1].medical_record_id : undefined;
+  const hasNextPage = page * pageSize < total;
+  const [landing, setLanding] = useState<"first" | "last" | null>(null);
   const step = useRef<(direction: -1 | 1) => void>(() => undefined);
   step.current = direction => {
     const target = direction < 0 ? previous : next;
     if (target !== undefined) onSelect(target);
+    else if (direction > 0 && hasNextPage) { setLanding("first"); setPage(page + 1); }
+    else if (direction < 0 && page > 1) { setLanding("last"); setPage(page - 1); }
   };
+  useEffect(() => {
+    if (!landing || listing.loading || !rows.length) return;
+    onSelect((landing === "first" ? rows[0] : rows[rows.length - 1]).medical_record_id);
+    setLanding(null);
+  }, [landing, listing.loading, rows, onSelect]);
   useEffect(() => {
     if (patient) return;
     const keys = (event: KeyboardEvent) => {
@@ -115,7 +125,7 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
             if (!filterOpen) { setDraftStatus(filter); setDraftTypes(types); }
             setFilterOpen(!filterOpen);
           }}><SlidersHorizontal size={17} aria-hidden="true" /> Bộ lọc{filterCount ? " (" + filterCount + ")" : ""}</button>
-        {(filterCount > 0 || keyword) && <button className="btn secondary" type="button" onClick={() => {
+        {(filterCount > 0 && !chipOnly || keyword) && <button className="btn secondary" type="button" onClick={() => {
           setFilter([]); setTypes([]); setDraftStatus([]); setDraftTypes([]); setSearch(""); setKeyword(""); resetSelection();
         }}>Xóa bộ lọc</button>}
       </form>
@@ -139,7 +149,7 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
           <button className="btn secondary" type="button" onClick={() => setFilterOpen(false)}>Đóng</button>
         </div>
       </section>}
-      {filterCount > 0 && <div className="java-record-toolbar">
+      {filterCount > 0 && !chipOnly && <div className="java-record-toolbar">
         <span>Đang lọc: {[...statusOptions.filter(([id]) => filter.includes(id)),
           ...typeOptions.filter(([id]) => types.includes(id))].map(([, label]) => label).join(" · ")}</span>
       </div>}
@@ -170,8 +180,9 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
         </div>
         {selected !== undefined && <div className="java-record-position" ref={detailPosition}>
           <RecordPane key={selected} id={selected} person={person} section={section} visitId={visitId}
-            onStep={patient || rows.length < 2 ? undefined : { previous: previous !== undefined ? () => step.current(-1) : undefined,
-              next: next !== undefined ? () => step.current(1) : undefined, label: position >= 0 ? (position + 1) + "/" + rows.length : "" }}
+            onStep={patient || total < 2 ? undefined : { previous: previous !== undefined || page > 1 ? () => step.current(-1) : undefined,
+              next: next !== undefined || hasNextPage ? () => step.current(1) : undefined,
+              label: position >= 0 ? ((page - 1) * pageSize + position + 1) + "/" + total : "" }}
             onSection={(next, visit) => onSelect(selected, next, visit)} onChange={listing.reload} onPatient={onPatient} onScores={onScores} />
         </div>}
       </div>}
