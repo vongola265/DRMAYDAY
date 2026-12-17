@@ -3047,3 +3047,69 @@ details[open] > summary.java-template-head svg { transform: rotate(180deg); }
   .java-clinical-tabs { gap: 0; }
   .java-clinical-tabs button { padding-inline: 8px; gap: 4px; font-size: .875rem; }
 }
+
+/* Prescriptions */
+.java-rx-table { overflow-x: auto; margin-top: 10px; border: 1px solid #e1eaea; border-radius: 10px; }
+.java-rx-table table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.java-rx-table th, .java-rx-table td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid #edf2f2; }
+.java-rx-table thead th { background: #f5f8f8; color: #54666e; font-size: .78rem; font-weight: 600; }
+.java-rx-table tbody th { font-weight: 650; color: #14232c; }
+.java-rx-table tbody tr:last-child > * { border-bottom: 0; }
+.java-rx-note { margin: 8px 0 0; color: #44575f; font-size: .9rem; }
+.java-rx-lines { display: grid; gap: 8px; }
+.java-clinical-form fieldset.java-prescription-line { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) 40px;
+  gap: 10px; align-items: end; padding: 12px; margin: 0; border: 1px solid #dbe5e5; border-radius: 10px; }
+.java-prescription-line label { margin: 0; font-size: .82rem; }
+.java-rx-remove { display: grid; place-items: center; width: 40px; height: 44px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: #7a8c92; cursor: pointer; }
+.java-rx-remove:hover:not(:disabled) { background: #fff3f1; color: #9d302a; border-color: #ecd0cc; }
+.java-rx-remove:disabled { opacity: .35; cursor: not-allowed; }
+@media (max-width: 1100px) {
+  .java-clinical-form fieldset.java-prescription-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .java-prescription-line label:first-of-type { grid-column: 1 / -1; }
+  .java-rx-remove { grid-column: 2; justify-self: end; }
+}
+@media (max-width: 520px) {
+  .java-rx-table thead { display: none; }
+  .java-rx-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 10px 12px; border-bottom: 1px solid #edf2f2; }
+  .java-rx-table tbody th { grid-column: 1 / -1; }
+  .java-rx-table th, .java-rx-table td { padding: 0; border: 0; }
+  .java-rx-table td::before { content: attr(data-label); display: block; font-size: .74rem; color: #54666e; }
+}
+
+/* Lab results */
+.java-lab-metrics > div { display: grid; gap: 2px; padding: 10px 12px; border-radius: 8px; background: #f3f7f7; border: 1px solid transparent; }
+.java-lab-metrics dd { margin: 0; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; }
+.java-lab-metrics small { color: #5b6d74; font-size: .74rem; }
+.java-lab-unit { font-size: .78rem; font-weight: 500; color: #54666e; }
+.java-lab-flag { align-self: center; padding: 1px 7px; border-radius: 999px; background: #faeed9; color: #724d19; font-size: .72rem; font-weight: 700; }
+.java-lab-metrics > div[data-flag] { background: #fffaf1; border-color: #f0dcb6; }
+.java-lab-inputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.java-unit-input { position: relative; display: block; }
+.java-unit-input input { padding-right: 58px; }
+.java-unit-input > span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: #54666e; font-size: .8rem; pointer-events: none; }
+@media (max-width: 720px) { .java-lab-inputs, .java-lab-metrics { grid-template-columns: 1fr; } }
+
+/* Image picker */
+.java-dropzone { position: relative; display: flex; align-items: center; gap: 12px; padding: 16px; border: 1.5px dashed #9fb8b3;
+  border-radius: 12px; background: #f7faf9; color: #33474f; cursor: pointer; transition: border-color .15s ease, background-color .15s ease; }
+.java-dropzone:hover { border-color: #0b6058; background: #eff7f4; }
+.java-dropzone:has(input:focus-visible) { outline: 2px solid #0b6058; outline-offset: 2px; }
+.java-dropzone[data-filled] { border-style: solid; border-color: #0b6058; background: #eef7f4; }
+.java-dropzone > svg { flex: none; color: #0b6058; }
+.java-dropzone > span { display: grid; gap: 2px; min-width: 0; }
+.java-dropzone strong { font-size: .92rem; }
+.java-dropzone small { color: #54666e; font-size: .8rem; overflow-wrap: anywhere; }
+
+/* Disclosure sections inside the workspace */
+.java-workspace details:not(.java-template-group) > summary { display: flex; align-items: center; gap: 8px; list-style: none; cursor: pointer;
+  min-height: 44px; padding: 8px 12px; border: 1px solid #dbe5e5; border-radius: 10px; background: #fff; font-weight: 650; color: #1f3a40; }
+.java-workspace details:not(.java-template-group) > summary::-webkit-details-marker { display: none; }
+.java-workspace details:not(.java-template-group) > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 4px 0 2px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s ease; }
+.java-workspace details:not(.java-template-group)[open] > summary::before { transform: rotate(45deg); }
+.java-workspace details:not(.java-template-group) > summary:hover { background: #f3f8f7; }
+.java-workspace details:not(.java-template-group)[open] > summary { border-color: #c8e4dd; background: #eff7f5; margin-bottom: 10px; }
+.java-missing-facts { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid #e6eceb; color: #5b6d74; font-size: .85rem; line-height: 1.5; }
+.java-missing-facts strong { color: #44575f; font-weight: 600; }
+.java-visit-doctor { margin: 6px 0; color: #44575f; font-size: .9rem; }

@@ -289,6 +289,21 @@ test('doctors switch queues and step between records from the keyboard', async (
   await expect(page.locator('.java-record-list button')).toHaveCount(1);
 });
 
+test('prescription lines can be added and removed individually', async ({ page }) => {
+  await workspace(page, 'doctor');
+  await page.goto('/records/32/prescriptions');
+  const names = page.getByRole('combobox', { name: 'Tên thuốc' });
+  await expect(names).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Bỏ thuốc 1' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Thêm thuốc' }).click();
+  await page.getByRole('button', { name: 'Thêm thuốc' }).click();
+  await names.nth(0).fill('A'); await names.nth(1).fill('B'); await names.nth(2).fill('C');
+  await page.getByRole('button', { name: 'Bỏ thuốc 2' }).click();
+  await expect(names).toHaveCount(2);
+  await expect(names.nth(0)).toHaveValue('A');
+  await expect(names.nth(1)).toHaveValue('C');
+});
+
 test('main modules and clinical tabs have no horizontal overflow on mobile and desktop', async ({ page }) => {
   test.setTimeout(90_000);
   await workspace(page, 'doctor');

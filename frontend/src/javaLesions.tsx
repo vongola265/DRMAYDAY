@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ImagePlus } from "lucide-react";
 import { api, date, query, send, token } from "./api";
 import { useAction, type Key } from "./javaCommon";
 import { ErrorState, Loading, useData } from "./ui";
@@ -217,7 +218,7 @@ export function ImageForm({ label, fields, onUpload }: {
     if (file instanceof File) void action.run(async () => { await onUpload(file, values); form.reset(); });
   }}>
     <fieldset className="java-form-fields" disabled={action.busy}>
-    <label>Chọn ảnh<input type="file" accept={imageAccept} name="file" required /></label>
+    <ImagePicker name="file" />
     {fields}<div><button className="btn primary" disabled={action.busy}>{label}</button></div>
     </fieldset>
     {action.error && <p className="inline-error" role="alert">{action.error}</p>}
@@ -270,9 +271,8 @@ export function RecordAttachments({ record, actorId, editable }: { record: Key; 
       });
     }}>
       <fieldset className="java-form-fields" disabled={action.busy}>
-      <label>Chọn ảnh<input name="files" type="file" accept={imageAccept} multiple required
-        onChange={event => { setFiles(Array.from(event.target.files ?? [])); setMessage(""); action.clearError(); }} /></label>
-      <small>Tối đa 10 ảnh JPG, PNG hoặc WebP, tổng dung lượng 4 MB.</small>
+      <ImagePicker name="files" multiple count={files.length} hint="Tối đa 10 ảnh JPG, PNG hoặc WebP, tổng dung lượng 4 MB."
+        onFiles={chosen => { setFiles(chosen); setMessage(""); action.clearError(); }} />
       {!!files.length && <ul className="java-list">{files.map((file, index) => <li key={index}>{file.name}</li>)}</ul>}
       <label>Mô tả chung<input name="description" maxLength={255} /></label>
       <div><button className="btn primary" disabled={action.busy || !files.length}>
@@ -297,4 +297,25 @@ function AttachmentDetail({ id, editable, onSaved }: { id: Key; editable: boolea
     </dl>
     {editable && <RemoveButton label="Xóa tệp" path={path} onSaved={onSaved} />}
   </div>;
+}
+
+function ImagePicker({ name, multiple = false, count, hint = "Ảnh JPG, PNG hoặc WebP, tối đa 4 MB.", onFiles }: {
+  name: string; multiple?: boolean; count?: number; hint?: string; onFiles?: (files: File[]) => void;
+}) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const form = input.current?.form;
+    const clear = () => setPicked([]);
+    form?.addEventListener("reset", clear);
+    return () => form?.removeEventListener("reset", clear);
+  }, []);
+  const total = count ?? picked.length;
+  return <label className="java-dropzone" data-filled={total > 0 || undefined}>
+    <input ref={input} className="java-sr-only" type="file" name={name} accept={imageAccept} multiple={multiple} required
+      onChange={event => { const files = Array.from(event.target.files ?? []); setPicked(files.map(file => file.name)); onFiles?.(files); }} />
+    <ImagePlus size={22} aria-hidden="true" />
+    <span><strong>{total ? "Đã chọn " + total + " ảnh · bấm để đổi" : multiple ? "Chọn ảnh từ máy" : "Chọn một ảnh từ máy"}</strong>
+      <small>{!multiple && picked[0] ? picked[0] : hint}</small></span>
+  </label>;
 }

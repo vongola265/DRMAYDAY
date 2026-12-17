@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarDays, FlaskConical, Pill, Stethoscope, FileText, Image, ScanLine } from "lucide-react";
+import { ArrowRight, CalendarDays, FlaskConical, Pill, Plus, Stethoscope, FileText, Image, ScanLine, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { RecordAttachments, RecordLesions } from "./javaLesions";
 import { RecordAnswers } from "./javaRecordForms";
@@ -19,6 +19,20 @@ type LabRequest = { id: Key; visit_id?: Key; notes?: string; created_at: string;
 type Clinical = { visits: Visit[]; prescriptions: Prescription[]; labs: Lab[] };
 const tabs = [["exam", "Khám lâm sàng", Stethoscope], ["answers", "Phiếu khám", FileText],
   ["visits", "Lịch sử phiên khám", CalendarDays], ["prescriptions", "Đơn thuốc", Pill], ["labs", "Xét nghiệm", FlaskConical], ["lesions", "Tổn thương", ScanLine], ["attachments", "Ảnh hồ sơ", Image]] as const;
+const LAB_METRICS: { key: "wbc" | "crp" | "ige"; label: string; unit: string; low?: number; high: number }[] = [
+  { key: "wbc", label: "Bạch cầu (WBC)", unit: "G/L", low: 4, high: 10 },
+  { key: "crp", label: "CRP", unit: "mg/L", high: 5 },
+  { key: "ige", label: "IgE toàn phần", unit: "IU/mL", high: 100 },
+];
+function labFlag(value: number, metric: { low?: number; high?: number }) {
+  if (metric.high != null && value > metric.high) return "Cao";
+  if (metric.low != null && value < metric.low) return "Thấp";
+  return "";
+}
+const MEDICINES = ["Fexofenadine 180mg", "Cetirizine 10mg", "Levocetirizine 5mg", "Loratadine 10mg", "Desloratadine 5mg",
+  "Bilastine 20mg", "Rupatadine 10mg", "Montelukast 10mg", "Prednisolone 5mg", "Methylprednisolone 16mg"];
+const FREQUENCIES = ["1 lần/ngày", "2 lần/ngày", "Tối trước khi ngủ", "Khi ngứa nhiều"];
+const DURATIONS = ["7 ngày", "14 ngày", "1 tháng", "3 tháng"];
 const notes = [["examination", "Nội dung khám lâm sàng"],
   ["diagnosis", "Chẩn đoán"], ["instructions", "Dặn dò"]] as const;
 
@@ -38,6 +52,7 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
   const [notice, setNotice] = useState("");
   const [drafts, setDrafts] = useState<Record<string, Notes>>({});
   const [labTarget, setLabTarget] = useState("");
+  const [labFormOpen, setLabFormOpen] = useState(false);
   const labEditor = useRef<HTMLDivElement>(null);
   const patient = person.kind === "patient";
   const completed = ["done", "completed"].includes(status);
@@ -76,8 +91,11 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
   }
   function selectLabItem(item: Key) {
     setLabTarget(String(item));
-    labEditor.current?.scrollIntoView({ block: "start", behavior: "instant" });
-    labEditor.current?.querySelector("select")?.focus({ preventScroll: true });
+    setLabFormOpen(true);
+    requestAnimationFrame(() => {
+      labEditor.current?.scrollIntoView({ block: "start", behavior: "instant" });
+      labEditor.current?.querySelector("select")?.focus({ preventScroll: true });
+    });
   }
 
   return <div className="java-clinical">
@@ -135,8 +153,7 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
           return <section key={visit.id ?? "legacy"} className="java-visit-card">
             <header className="java-clinical-item-title">
               <span className="java-mini-icon"><CalendarDays size={17} aria-hidden="true" /></span>
-              <div><h3>Phiên khám {visit.number}</h3><p>{date(visit.visit_date)} · {visit.doctor_name}
-                {visit.doctor_id != null && " · BS-" + visit.doctor_id}</p></div>
+              <div><h3>Phiên khám {visit.number}</h3><p>{date(visit.visit_date)} · {visit.doctor_name}</p></div>
             </header>
             <VisitNotes visit={visit} />
             <div className="java-clinical-actions">
@@ -160,10 +177,12 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
           <span className="java-mini-icon"><Pill size={17} aria-hidden="true" /></span>
           <div><h3>Đơn thuốc</h3><p>{date(order.date)} · {order.items.length} mục{visitLabel(order.visit_id) != null && " · Phiên " + visitLabel(order.visit_id)}</p></div>
         </header>
-          <ul>{order.items.map(line => <li key={line.item_id}><strong>{line.medicine}</strong>
-            <dl className="java-facts"><div><dt>Liều dùng</dt><dd>{line.dosage}</dd></div>
-              <div><dt>Tần suất</dt><dd>{line.frequency || "Chưa ghi"}</dd></div>
-              <div><dt>Thời gian dùng</dt><dd>{line.duration}</dd></div></dl></li>)}</ul>{order.notes && <p>{order.notes}</p>}
+          <div className="java-rx-table"><table>
+            <thead><tr><th scope="col">Thuốc</th><th scope="col">Liều dùng</th><th scope="col">Tần suất</th><th scope="col">Thời gian</th></tr></thead>
+            <tbody>{order.items.map(line => <tr key={line.item_id}><th scope="row">{line.medicine}</th>
+              <td data-label="Liều dùng">{line.dosage || "—"}</td><td data-label="Tần suất">{line.frequency || "—"}</td>
+              <td data-label="Thời gian">{line.duration || "—"}</td></tr>)}</tbody>
+          </table></div>{order.notes && <p className="java-rx-note">Ghi chú: {order.notes}</p>}
         </section>)} />
         {canOrder && <PrescriptionForm save={async payload => {
           await send(path + "/prescriptions", "POST", { ...payload, visit_id: latest?.id ?? null }); data.reload();
@@ -198,15 +217,22 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
           <span className="java-mini-icon"><FlaskConical size={17} aria-hidden="true" /></span>
           <div><h3>Kết quả xét nghiệm</h3>{lab.performed_at && <p>{date(lab.performed_at)}{visitLabel(lab.visit_id) != null && " · Phiên " + visitLabel(lab.visit_id)}</p>}</div>
         </header>
-          <dl className="java-facts java-lab-metrics">{([["Bạch cầu", lab.wbc], ["CRP", lab.crp], ["IgE", lab.ige]] as const)
-            .filter(([, value]) => value != null).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+          <dl className="java-facts java-lab-metrics">{LAB_METRICS.filter(metric => lab[metric.key] != null).map(metric => {
+            const value = Number(lab[metric.key]); const flag = labFlag(value, metric);
+            return <div key={metric.key} data-flag={flag || undefined}><dt>{metric.label}</dt>
+              <dd>{value} <span className="java-lab-unit">{metric.unit}</span>{flag && <span className="java-lab-flag">{flag}</span>}</dd>
+              <small>Tham chiếu {metric.low != null ? metric.low + "–" + metric.high : "< " + metric.high}</small></div>;
+          })}</dl>
           {lab.other_tests && <p>{lab.other_tests}</p>}{lab.notes && <p>{lab.notes}</p>}
         </section>)} />
-        {canSaveResults && <div className="java-lab-editor" ref={labEditor}><ClinicalForm submit="Lưu kết quả xét nghiệm" clear save={async form => {
+        {canSaveResults && <div className="java-lab-editor" ref={labEditor}>{!labFormOpen && !labTarget
+          ? <button type="button" className="btn secondary" onClick={() => setLabFormOpen(true)}>Ghi kết quả xét nghiệm</button>
+          : <ClinicalForm submit="Lưu kết quả xét nghiệm" clear save={async form => {
           const payload = Object.fromEntries([...form.entries()].filter(([, value]) => String(value).trim())
             .map(([key, value]) => [key, ["wbc", "crp", "ige", "request_id"].includes(key) ? Number(value) : value]));
           await send(path + "/labs", "POST", { ...payload, visit_id: latest?.id ?? null });
           setLabTarget("");
+          setLabFormOpen(false);
           data.reload();
           requests.reload();
         }}>
@@ -218,11 +244,13 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
               {pendingItems.map(item => <option key={item.id} value={item.id}>Phiếu #{item.request} · {item.test_name}</option>)}
             </select>
           </label>}
-          {([["wbc", "Bạch cầu (WBC)"], ["crp", "CRP"], ["ige", "IgE toàn phần"]] as const)
-            .map(([key, label]) => <label key={key}>{label}<input name={key} type="number" min="0" step="0.0001" /></label>)}
+          <div className="java-lab-inputs">{LAB_METRICS.map(metric => <label key={metric.key}>{metric.label}
+            <span className="java-unit-input"><input name={metric.key} type="number" min="0" step="0.0001" inputMode="decimal" />
+              <span aria-hidden="true">{metric.unit}</span></span></label>)}</div>
           <label>Xét nghiệm khác<textarea name="other_tests" maxLength={5000} rows={2} /></label>
           <label>Ghi chú<textarea name="notes" maxLength={5000} rows={2} /></label>
-        </ClinicalForm></div>}
+          <button type="button" className="java-inline-link" onClick={() => { setLabFormOpen(false); setLabTarget(""); }}>Đóng biểu mẫu</button>
+        </ClinicalForm>}</div>}
       </>}
     </>}
   </div>;
@@ -310,26 +338,32 @@ function PrescriptionForm({ save }: {
   save: (payload: { items: { medicine: FormDataEntryValue | null; dosage: FormDataEntryValue | null;
     frequency: FormDataEntryValue | null; duration: FormDataEntryValue | null }[]; notes: FormDataEntryValue | null }) => Promise<void>;
 }) {
-  const [lines, setLines] = useState(1);
+  const nextId = useRef(1);
+  const [lines, setLines] = useState<number[]>([0]);
   return <ClinicalForm submit="Lưu đơn thuốc" clear save={async form => {
-    await save({ notes: form.get("notes"), items: Array.from({ length: lines }, (_, index) => ({
-      medicine: form.get("medicine-" + index), dosage: form.get("dosage-" + index), frequency: form.get("frequency-" + index), duration: form.get("duration-" + index),
+    await save({ notes: form.get("notes"), items: lines.map(id => ({
+      medicine: form.get("medicine-" + id), dosage: form.get("dosage-" + id), frequency: form.get("frequency-" + id), duration: form.get("duration-" + id),
     })) });
-    setLines(1);
+    setLines([nextId.current++]);
   }}>
     <h3>Kê đơn thuốc</h3>
-    {Array.from({ length: lines }, (_, index) => <fieldset className="java-prescription-line" key={index}>
-      <legend>Thuốc {index + 1}</legend>
-      <label>Tên thuốc<input name={"medicine-" + index} required maxLength={255} /></label>
-      <label>Liều dùng<input name={"dosage-" + index} required maxLength={100} /></label>
-      <label>Tần suất<input name={"frequency-" + index} placeholder="VD 2 lần/ngày" required maxLength={100} /></label>
-      <label>Thời gian dùng<input name={"duration-" + index} required maxLength={100} /></label>
-    </fieldset>)}
+    <datalist id="java-medicines">{MEDICINES.map(name => <option key={name} value={name} />)}</datalist>
+    <datalist id="java-frequencies">{FREQUENCIES.map(name => <option key={name} value={name} />)}</datalist>
+    <datalist id="java-durations">{DURATIONS.map(name => <option key={name} value={name} />)}</datalist>
+    <div className="java-rx-lines">{lines.map((id, index) => <fieldset className="java-prescription-line" key={id}>
+      <legend className="java-sr-only">Thuốc {index + 1}</legend>
+      <label>Tên thuốc<input name={"medicine-" + id} list="java-medicines" placeholder="VD Fexofenadine 180mg" required maxLength={255} /></label>
+      <label>Liều dùng<input name={"dosage-" + id} placeholder="VD 1 viên" required maxLength={100} /></label>
+      <label>Tần suất<input name={"frequency-" + id} list="java-frequencies" placeholder="VD 1 lần/ngày" required maxLength={100} /></label>
+      <label>Thời gian<input name={"duration-" + id} list="java-durations" placeholder="VD 14 ngày" required maxLength={100} /></label>
+      <button type="button" className="java-rx-remove" disabled={lines.length === 1} aria-label={"Bỏ thuốc " + (index + 1)}
+        title="Bỏ thuốc này" onClick={() => setLines(lines.filter(line => line !== id))}><X size={16} aria-hidden="true" /></button>
+    </fieldset>)}</div>
     <div className="java-clinical-actions">
-      <button className="btn secondary" type="button" disabled={lines === 30} onClick={() => setLines(lines + 1)}>Thêm thuốc</button>
-      {lines > 1 && <button className="btn secondary" type="button" onClick={() => setLines(lines - 1)}>Bỏ dòng cuối</button>}
+      <button className="btn secondary" type="button" disabled={lines.length === 30}
+        onClick={() => setLines([...lines, nextId.current++])}><Plus size={16} aria-hidden="true" /> Thêm thuốc</button>
     </div>
-    <label>Ghi chú đơn thuốc<textarea name="notes" rows={2} maxLength={5000} /></label>
+    <label>Ghi chú đơn thuốc<textarea name="notes" rows={2} maxLength={5000} placeholder="VD Uống sau ăn" /></label>
   </ClinicalForm>;
 }
 

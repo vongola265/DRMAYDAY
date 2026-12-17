@@ -304,6 +304,14 @@ function CreatePatient({ onSaved, onCancel }: { onSaved: (id: PatientId) => void
   </form>;
 }
 
+function SparseFacts({ rows }: { rows: [string, string | undefined][] }) {
+  const filled = rows.filter(([, value]) => value), missing = rows.filter(([, value]) => !value).map(([label]) => label);
+  return <>
+    {filled.length > 0 && <dl className="java-facts">{filled.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+    {missing.length > 0 && <p className="java-missing-facts"><strong>Chưa cập nhật:</strong> {missing.join(", ")}</p>}
+  </>;
+}
+
 function Facts({ rows }: { rows: [string, string | undefined][] }) {
   return <dl className="java-facts">{rows.map(([label, value]) =>
     <div key={label}><dt>{label}</dt><dd>{value || "Chưa có thông tin"}</dd></div>)}</dl>;
@@ -346,25 +354,17 @@ export function JavaPatientFile({ id, onBack, onRecord, onScores, recordAction, 
         </div>
         <aside className="java-patient-facts" aria-label="Thông tin hồ sơ">
           <section className="java-card"><h2>Thông tin bệnh nhân</h2>
-            <Facts rows={[
+            <SparseFacts rows={[
               ["Ngày sinh", patient.date_of_birth ? date(patient.date_of_birth) : undefined],
               ["Giới tính", genders[patient.gender ?? ""]],
               ["Địa chỉ", [patient.hamlet_address, patient.commune_address, patient.city_address].filter(Boolean).join(", ")],
               ["Dân tộc", patient.ethnic],
               ["Nghề nghiệp", careers[patient.career ?? ""] ?? patient.career],
               ["Mã HIS", patient.ma_his],
-            ]} />
-          </section>
-          <section className="java-card"><h2>Bảo hiểm y tế</h2>
-            <Facts rows={[
-              ["Số thẻ bảo hiểm y tế", patient.health_insurance_number],
-              ["Giá trị đến", patient.health_insurance_validate ? date(patient.health_insurance_validate) : undefined],
-            ]} />
-          </section>
-          <section className="java-card"><h2>Người thân</h2>
-            <Facts rows={[
-              ["Họ tên / địa chỉ người thân", patient.next_of_kin_name],
-              ["Số điện thoại người thân", patient.next_of_kin_phone],
+              ["Số thẻ BHYT", patient.health_insurance_number],
+              ["BHYT giá trị đến", patient.health_insurance_validate ? date(patient.health_insurance_validate) : undefined],
+              ["Người thân", patient.next_of_kin_name],
+              ["SĐT người thân", patient.next_of_kin_phone],
             ]} />
           </section>
         </aside>
@@ -405,7 +405,7 @@ function VisitHistory({ visits, onRecord }: { visits: ReturnType<typeof useData<
               <span>Phiên khám {visit.visit_number}</span>
             </div>
             <p className="java-visit-record">{recordTitle(visit.record_type)} · BA-{visit.medical_record_id}</p>
-            <Facts rows={[["Bác sĩ", visit.doctor_name], ["Mã bác sĩ", String(visit.doctor_id)]]} />
+            {visit.doctor_name && <p className="java-visit-doctor">Bác sĩ {visit.doctor_name}</p>}
             {visit.summary && <p>{visit.summary}</p>}
             {visit.diagnosis && <p><strong>Chẩn đoán</strong> · {visit.diagnosis}</p>}
             {visit.instructions && <div className="java-instructions"><h4>Dặn dò</h4><p>{visit.instructions}</p></div>}
