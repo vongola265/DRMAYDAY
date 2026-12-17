@@ -1,5 +1,5 @@
-import { useRef, useState, type FormEvent } from "react";
-import { ArrowRight, ClipboardList, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowRight, ChevronLeft, ChevronRight, ClipboardList, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { api, date, query, send } from "./api";
 import { ScreeningForm, type ScreeningResult } from "./javaRecordForms";
 import { TemplatePreview, type TemplateDetail } from "./javaTemplates";
@@ -61,6 +61,33 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
   const rows = patient ? all.slice((page - 1) * pageSize, page * pageSize) : all;
   const total = Array.isArray(listing.data) ? all.length : Number(listing.data?.total ?? 0);
   const selected = selectedId ?? rows[0]?.medical_record_id;
+  const queueStatuses = nurse ? ["pending"] : ["pending", "in_progress"];
+  const counts = useData(async () => patient ? {} : Object.fromEntries(await Promise.all(queueStatuses.map(async status =>
+    [status, Number((await api<Listing<RecordRow>>("/medical_records/all" + query({ status, page: 1, limit: 1 })) as { total?: number }).total ?? 0)]))) as Record<string, number>,
+    [patient, listing.data]);
+  const queue = filter.length === 1 ? filter[0] : filter.length ? "custom" : "";
+  function showQueue(status: string) {
+    setFilter(status ? [status] : []); setDraftStatus(status ? [status] : []); resetSelection();
+  }
+  const position = rows.findIndex(row => same(row.medical_record_id, selected));
+  const previous = position > 0 ? rows[position - 1].medical_record_id : undefined;
+  const next = position >= 0 && position < rows.length - 1 ? rows[position + 1].medical_record_id : undefined;
+  const step = useRef<(direction: -1 | 1) => void>(() => undefined);
+  step.current = direction => {
+    const target = direction < 0 ? previous : next;
+    if (target !== undefined) onSelect(target);
+  };
+  useEffect(() => {
+    if (patient) return;
+    const keys = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.metaKey || event.ctrlKey || event.altKey || target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (event.key === "j" || event.key === "J") { event.preventDefault(); step.current(1); }
+      if (event.key === "k" || event.key === "K") { event.preventDefault(); step.current(-1); }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, [patient]);
   return <section className="java-page">
     <div className="java-heading">
       <h1>{patient ? "Bệnh án của tôi" : "Bệnh án"}</h1>
@@ -112,16 +139,22 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
           <button className="btn secondary" type="button" onClick={() => setFilterOpen(false)}>Đóng</button>
         </div>
       </section>}
-      {(filterCount > 0 || listing.data && !listing.loading) && <div className="java-record-toolbar">
-        {filterCount > 0 && <span>{[...statusOptions.filter(([id]) => filter.includes(id)),
-          ...typeOptions.filter(([id]) => types.includes(id))].map(([, label]) => label).join(" · ")}</span>}
-        {listing.data && !listing.loading && <span aria-live="polite">{total} bệnh án</span>}
+      {filterCount > 0 && <div className="java-record-toolbar">
+        <span>Đang lọc: {[...statusOptions.filter(([id]) => filter.includes(id)),
+          ...typeOptions.filter(([id]) => types.includes(id))].map(([, label]) => label).join(" · ")}</span>
       </div>}
     </section>
     {listing.error ? <ErrorState error={listing.error} retry={listing.reload} /> : listing.loading && !listing.data ? <Loading />
       : <div className="java-record-grid">
         <div className="java-record-index">
-          <div className="java-record-index-title"><h2>Danh sách bệnh án</h2><span>Trang {page}</span></div>
+          <div className="java-record-index-title"><h2>Danh sách bệnh án</h2>
+            <span aria-live="polite">{listing.data && !listing.loading ? total + " bệnh án" : ""}{page > 1 ? " · Trang " + page : ""}</span></div>
+          {!patient && <div className="java-queue" role="group" aria-label="Hàng chờ">
+            {([["", "Tất cả"], ...queueStatuses.map(status => [status, statuses[status]])] as [string, string][]).map(([status, label]) =>
+              <button key={status || "all"} type="button" aria-pressed={queue === status} onClick={() => showQueue(status)}>
+                {label}{status && counts.data && <span className="java-queue-count">{counts.data[status] ?? 0}</span>}
+              </button>)}
+          </div>}
           <div className="java-record-list" aria-label="Danh sách bệnh án">
             {rows.length === 0 && <p className="java-empty">{filter.length || types.length || keyword ? "Không có bệnh án khớp bộ lọc." : "Chưa có bệnh án."}</p>}
             {rows.map(record => <button key={record.medical_record_id} onClick={() => showRecord(record.medical_record_id)}
@@ -137,6 +170,8 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
         </div>
         {selected !== undefined && <div className="java-record-position" ref={detailPosition}>
           <RecordPane key={selected} id={selected} person={person} section={section} visitId={visitId}
+            onStep={patient || rows.length < 2 ? undefined : { previous: previous !== undefined ? () => step.current(-1) : undefined,
+              next: next !== undefined ? () => step.current(1) : undefined, label: position >= 0 ? (position + 1) + "/" + rows.length : "" }}
             onSection={(next, visit) => onSelect(selected, next, visit)} onChange={listing.reload} onPatient={onPatient} onScores={onScores} />
         </div>}
       </div>}
@@ -211,8 +246,9 @@ function CreateRecord({ patientId, patientName, onSaved, onCancel }: {
   </form></section>;
 }
 
-function RecordPane({ id, person, section, visitId, onSection, onChange, onPatient, onScores }: {
+function RecordPane({ id, person, section, visitId, onStep, onSection, onChange, onPatient, onScores }: {
   id: Key; person: Person; section: ClinicalSection; visitId?: Key;
+  onStep?: { previous?: () => void; next?: () => void; label: string };
   onSection: (section: ClinicalSection, visitId?: Key) => void;
   onChange: () => void; onPatient?: (id: Key) => void; onScores?: (id: Key) => void;
 }) {
@@ -241,10 +277,17 @@ function RecordPane({ id, person, section, visitId, onSection, onChange, onPatie
           ? <div><div className="java-record-number">BA-{record.medical_record_id}</div><h2>{recordTitle(record.record_type)}</h2></div>
           : <div><div className="java-record-number">{recordTitle(record.record_type)} · BA-{record.medical_record_id}</div><h2>{record.patient_name}</h2></div>}
         <span className="java-status" data-status={record.status}>{statuses[record.status] ?? record.status}</span>
+        {onStep && <div className="java-record-step" role="group" aria-label="Chuyển bệnh án">
+          <button type="button" className="btn secondary" disabled={!onStep.previous} onClick={onStep.previous}
+            aria-label="Bệnh án trước" title="Bệnh án trước (phím K)"><ChevronLeft size={17} aria-hidden="true" /></button>
+          {onStep.label && <span>{onStep.label}</span>}
+          <button type="button" className="btn secondary" disabled={!onStep.next} onClick={onStep.next}
+            aria-label="Bệnh án sau" title="Bệnh án sau (phím J)"><ChevronRight size={17} aria-hidden="true" /></button>
+        </div>}
       </div>
       <dl className="java-facts">
         {patient ? null : <div><dt>Bệnh nhân · BN-{record.patient_id}</dt><dd>{onPatient ? <button className="java-patient-link" onClick={() => onPatient(record.patient_id)}>
-          Xem hồ sơ bệnh nhân <ArrowRight size={14} aria-hidden="true" />
+          Hồ sơ bệnh nhân <ArrowRight size={14} aria-hidden="true" />
         </button> : record.patient_name}</dd></div>}
         <div><dt>Bác sĩ phụ trách</dt><dd>{record.assigned_doctor_name
           ? record.assigned_doctor_name
@@ -262,7 +305,7 @@ function RecordPane({ id, person, section, visitId, onSection, onChange, onPatie
           })}>Tiếp nhận và mở màn khám</button>}
         {record.record_type === "MAN" && onScores && (patient || assigned) && <button type="button" className="btn secondary"
           onClick={() => onScores(record.patient_id)}>Nhật ký UAS7</button>}
-        {canCancel && !cancelOpen && <button className="btn secondary java-cancel-record" disabled={action.busy}
+        {canCancel && !cancelOpen && <button type="button" className="java-inline-link java-danger-link" disabled={action.busy}
           onClick={() => setCancelOpen(true)}>Hủy bệnh án</button>}
       </div>
       {cancelOpen && canCancel && <section className="java-cancel-confirm" aria-label="Xác nhận hủy bệnh án">

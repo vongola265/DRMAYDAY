@@ -2323,7 +2323,7 @@ dd {
 .java-heading h1 { margin: 0; font-size: 2rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
 .java-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-block: 0 18px; }
 .java-filters label, .java-form label { font-weight: 650; }
-.java-record-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .93fr); align-items: start; gap: 24px; }
+.java-record-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); align-items: start; gap: 24px; }
 .java-card, .java-record-list { background: #fff; border: 1px solid #dbe5e5; border-radius: 12px; }
 .java-card { padding: 24px; }
 .java-card h2 { margin: 7px 0 16px; font-size: 1.45rem; line-height: 1.2; }
@@ -2596,7 +2596,7 @@ dd {
 .java-week-track[data-missing="true"] { border: 1px dashed #b9cfca; background: transparent; }
 .java-week-bar { position: absolute; bottom: 0; width: 100%; background: #399285; border-radius: 4px 4px 0 0; }
 @media (min-width: 781px) {
-  .java-record-grid { grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr); }
+  .java-record-grid { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); }
 }
 @media (max-width: 780px) {
   .java-administration, .java-uas-layout, .java-profile-layout { grid-template-columns: minmax(0, 1fr); }
@@ -3011,3 +3011,39 @@ details[open] > summary.java-template-head svg { transform: rotate(180deg); }
   .java-nav { mask-image: linear-gradient(90deg, #000 85%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); padding-right: 32px; }
 }
 .java-bell-panel:focus { outline: none; }
+
+/* Doctor workspace: queue, record stepping, compact summary */
+@media (min-width: 781px) {
+  .java-record-index { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+}
+.java-queue { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.java-queue button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; border: 1px solid #d3e0df;
+  border-radius: 999px; background: #fff; color: #33474f; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
+.java-queue button:hover { background: #f1f6f5; }
+.java-queue button[aria-pressed="true"] { background: #0b6058; border-color: #0b6058; color: #fff; }
+.java-queue-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+  background: #eef3f3; color: #33474f; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.java-queue button[aria-pressed="true"] .java-queue-count { background: rgba(255, 255, 255, .2); color: #fff; }
+.java-record-title .java-status { margin-left: auto; }
+.java-record-step { display: inline-flex; align-items: center; gap: 4px; }
+.java-record-step .btn { min-width: 36px; min-height: 36px; padding: 0; display: inline-grid; place-items: center; }
+.java-record-step span { min-width: 36px; text-align: center; font-size: .8rem; color: #54666e; font-variant-numeric: tabular-nums; }
+.java-record-summary .java-facts { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.java-record-summary .java-flow-actions { align-items: center; }
+.java-danger-link { margin-left: auto; color: #9d302a; font-weight: 600; }
+.java-record-summary { padding: 0 0 16px; border: 0; border-bottom: 1px solid #e1eaea; border-radius: 0; background: transparent; }
+.java-record-summary .java-facts { border-top: 0; padding-top: 0; margin-top: 14px; }
+.java-record-summary .java-flow-actions:empty { display: none; }
+.java-workspace .java-heading { margin-bottom: 16px; }
+.java-record-controls { padding: 14px 16px; }
+.java-clinical-tabs { gap: 2px; }
+.java-clinical-tabs button { padding-inline: 10px; font-size: .9rem; }
+.java-clinical-tabs button:hover:not([aria-current]) { background: #f1f6f5; color: #1f3a40; }
+.java-queue { gap: 4px; flex-wrap: nowrap; }
+.java-queue button { padding: 5px 10px; font-size: .82rem; gap: 5px; white-space: nowrap; }
+.java-queue-count { min-width: 18px; height: 18px; padding: 0 5px; font-size: .72rem; }
+@media (max-width: 380px) { .java-queue { flex-wrap: wrap; } }
+@media (min-width: 1100px) {
+  .java-clinical-tabs { gap: 0; }
+  .java-clinical-tabs button { padding-inline: 8px; gap: 4px; font-size: .875rem; }
+}

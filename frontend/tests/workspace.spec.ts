@@ -109,7 +109,7 @@ test('record filters apply explicitly, cancel drafts, and keep spacing on mobile
   await page.getByRole('button', { name: 'Bộ lọc', exact: true }).click();
   await page.getByRole('button', { name: 'Chờ tiếp nhận', exact: true }).click();
   await page.getByRole('button', { name: 'Đóng', exact: true }).click();
-  expect(calls.filter(c => c.path.includes('status=pending'))).toHaveLength(0);
+  expect(calls.filter(c => c.path.includes('status=pending') && !c.path.includes('limit=1'))).toHaveLength(0);
   await page.getByRole('button', { name: 'Bộ lọc', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Chờ tiếp nhận', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await page.getByRole('button', { name: 'Chờ tiếp nhận', exact: true }).click();
@@ -275,6 +275,18 @@ test('header bell shows the unread count and opens the linked record from its po
   await expect(page).toHaveURL(/\/records\/32\/labs$/);
   await expect(panel).toBeHidden();
   expect(calls.some(c => c.path === '/notifications/1/read' && c.method === 'PATCH')).toBe(true);
+});
+
+test('doctors switch queues and step between records from the keyboard', async ({ page }) => {
+  await workspace(page, 'doctor');
+  await page.goto('/records/32');
+  await expect(page.getByRole('group', { name: 'Hàng chờ' }).getByRole('button', { name: /Chờ tiếp nhận\s*1/ })).toBeVisible();
+  await page.keyboard.press('j');
+  await expect(page).toHaveURL(/\/records\/33$/);
+  await page.getByRole('button', { name: 'Bệnh án trước' }).click();
+  await expect(page).toHaveURL(/\/records\/32$/);
+  await page.getByRole('group', { name: 'Hàng chờ' }).getByRole('button', { name: /Chờ tiếp nhận/ }).click();
+  await expect(page.locator('.java-record-list button')).toHaveCount(1);
 });
 
 test('main modules and clinical tabs have no horizontal overflow on mobile and desktop', async ({ page }) => {

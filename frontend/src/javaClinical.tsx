@@ -110,8 +110,9 @@ export function JavaClinical({ record, editable, tab, onTab, onSaved, onComplete
           clearDraft();
           data.reload();
           setFollowUp(false);
-          setNotice(completing ? "Đã hoàn tất bệnh án. Phiên khám đã lưu vào lịch sử."
-            : "Đã lưu phiên khám vào lịch sử bệnh nhân.");
+          const at = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+          setNotice(completing ? "Đã hoàn tất bệnh án lúc " + at + ". Phiên khám đã lưu vào lịch sử."
+            : "Đã lưu phiên khám lúc " + at + " vào lịch sử bệnh nhân.");
           onTab("visits", saved.visit_id);
         }} /> : <><div className="java-answers-header">
           <div><h3>Nội dung khám</h3><p>{completed ? "Bệnh án đã hoàn tất." : "Bác sĩ phụ trách sẽ ghi nội dung khám."}</p></div>
@@ -349,7 +350,7 @@ function ClinicalForm({ children, submit, finish = false, clear = false, save }:
     try {
       await save(new FormData(form), completing);
       if (clear) form.reset();
-      setMessage("Đã lưu.");
+      setMessage("Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) + ".");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể lưu nội dung bệnh án.");
     } finally {
