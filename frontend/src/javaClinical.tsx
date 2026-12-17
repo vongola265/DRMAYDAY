@@ -365,7 +365,7 @@ function ClinicalForm({ children, submit, finish = false, clear = false, save }:
       {finish && !confirmFinish && <button className="btn secondary" type="button" disabled={busy}
         onClick={() => setConfirmFinish(true)}>Hoàn tất bệnh án</button>}
     </div>
-    {confirmFinish && <div className="java-cancel-confirm">
+    {confirmFinish && <div className="java-cancel-confirm" data-tone="neutral">
       <p>Thao tác này lưu nội dung phiên hiện tại và đóng bệnh án. Bác sĩ vẫn có thể bổ sung kết quả cho các chỉ định đã tạo.</p>
       <div className="java-clinical-actions">
         <button type="button" className="btn secondary" disabled={busy} onClick={() => setConfirmFinish(false)}>Tiếp tục theo dõi</button>

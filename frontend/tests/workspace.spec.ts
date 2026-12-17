@@ -199,8 +199,8 @@ test('patients validate year filters and open selected patient', async ({ page }
 test('UAS7 saves zero scores and refreshes history', async ({ page }) => {
   const { calls } = await workspace(page, 'patient');
   await page.goto('/uas7');
-  await page.getByLabel('Mức độ sẩn phù').selectOption('0');
-  await page.getByLabel('Mức độ ngứa').selectOption('0');
+  await page.getByRole('group', { name: /Mức độ sẩn phù/ }).getByRole('radio', { name: /Không có/ }).check();
+  await page.getByRole('group', { name: /Mức độ ngứa/ }).getByRole('radio', { name: /Không ngứa/ }).check();
   await page.getByRole('button', { name: 'Lưu điểm', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Lưu điểm đã sửa' })).toBeDisabled();
   await expect(page.getByRole('button', { name: /Sửa điểm ngày/ })).toBeVisible();
@@ -264,6 +264,17 @@ test('notification opens linked lab results; expired session returns to login', 
   await page.getByRole('link', { name: 'Thông tin cá nhân', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem('drmayday.token'))).toBeNull();
+});
+
+test('header bell shows the unread count and opens the linked record from its popover', async ({ page }) => {
+  const { calls } = await workspace(page);
+  await page.goto('/profile');
+  await page.getByRole('button', { name: 'Thông báo, 1 chưa đọc' }).click();
+  const panel = page.getByRole('dialog', { name: 'Thông báo gần đây' });
+  await panel.getByRole('button', { name: /Kết quả xét nghiệm/ }).click();
+  await expect(page).toHaveURL(/\/records\/32\/labs$/);
+  await expect(panel).toBeHidden();
+  expect(calls.some(c => c.path === '/notifications/1/read' && c.method === 'PATCH')).toBe(true);
 });
 
 test('main modules and clinical tabs have no horizontal overflow on mobile and desktop', async ({ page }) => {

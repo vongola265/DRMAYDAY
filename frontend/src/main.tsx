@@ -3,7 +3,7 @@ import { JavaWorkspace } from "./javaWorkspace";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { JavaPasswordRecovery } from "./javaPasswordRecovery";
-import { ArrowRight, CheckCircle2, ClipboardList, Eye, EyeOff, ExternalLink, FileText, LayoutDashboard, LoaderCircle, Users } from "lucide-react";
+import { ArrowRight, CheckCircle2, ClipboardList, Eye, EyeOff, FileText, LayoutDashboard, LoaderCircle, Users } from "lucide-react";
 import { send } from "./api";
 import "./styles.css";
 function Logo() {
@@ -162,14 +162,6 @@ function Login({
             aria-label="Trang đăng nhập DrMayDay"
           >
             <Logo />
-          </a>
-          <a
-            className="login-docs"
-            href="/docs"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Tài liệu API <ExternalLink size={15} />
           </a>
         </div>
       </header>

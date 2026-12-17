@@ -13,7 +13,7 @@ export type CatalogRow = {
 export const rowTitle = (row: CatalogRow) =>
   (row.full_name ?? row.display_name ?? row.name ?? row.code_template ?? "").replace(/^\s*(?:\[demo\]\s*)+/i, "") || "Chưa có tên";
 export const rowKey = (row: CatalogRow, _catalog?: Catalog) => row.user_id ?? row.id;
-export const isStaffRow = (row?: CatalogRow) => !!row?.role_name && !["patient", "benh_nhan"].includes(row.role_name);
+export const isStaffRow = (row?: CatalogRow) => !!row?.role_name && !["patient", "benh_nhan", "admin"].includes(row.role_name);
 export type OrganizationScope = { branch_id?: Key; department_id?: Key; room_id?: Key };
 type Field = { key: keyof CatalogRow | "password" | "internal"; label: string; type?: string; required?: boolean;
   choices?: { value: string; label: string }[]; pattern?: string; max?: number; disabled?: boolean };

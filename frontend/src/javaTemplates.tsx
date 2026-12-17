@@ -75,7 +75,9 @@ export function TemplateSections({ code, onChanged }: { code: string; onChanged?
     {data.error ? <ErrorState error={data.error} retry={data.reload} /> : !data.data ? <Loading /> : <>
       <TemplateStatus detail={data.data} onSaved={() => { data.reload(); onChanged?.(); }} />
       <h4>Cấu trúc biểu mẫu</h4>
-      {locked && <p className="java-practice-notice">Mẫu đã phát hành nên không sửa được câu hỏi. Sao chép thành phiên bản mới để chỉnh tiếp.</p>}
+      {locked && <p className="java-practice-notice">{data.data.template_type === "PHAN_LOAI"
+        ? "Bộ đã phát hành nên không sửa được câu hỏi. Muốn đổi câu hỏi, hãy bấm \u201cTạo mẫu mới\u201d rồi phát hành; bộ đang dùng sẽ tự ngừng."
+        : "Mẫu đã phát hành nên không sửa được câu hỏi. Sao chép thành bản nháp mới để chỉnh tiếp."}</p>}
       {!locked && <div className="java-flow-actions" role="group" aria-label="Chế độ xem mẫu">
         <button type="button" className={`btn ${preview ? "secondary" : "primary"}`} aria-pressed={!preview} onClick={() => setPreview(false)}>Chỉnh cấu trúc</button>
         <button type="button" className={`btn ${preview ? "primary" : "secondary"}`} aria-pressed={preview} onClick={() => setPreview(true)}>Xem trước phiếu</button>
@@ -203,6 +205,7 @@ function QuestionForm({ path, question, onSaved }: { path: string; question?: Te
 
 function TemplateStatus({ detail, onSaved }: { detail: TemplateDetail; onSaved: () => void }) {
   const action = useAction();
+  const [confirmStop, setConfirmStop] = useState(false);
   const path = "/templates/" + encodeURIComponent(String(detail.id ?? detail.code_template));
   const owner = detail.owned !== false;
   const update = (body: unknown) => action.run(async () => { await send(path, "PUT", body); onSaved(); });
@@ -212,8 +215,8 @@ function TemplateStatus({ detail, onSaved }: { detail: TemplateDetail; onSaved: 
     {owner && <div className="java-flow-actions">
       {detail.status === "NHAP" && <button type="button" className="btn primary" disabled={action.busy}
         onClick={() => void update({ status: "DANG_DUNG" })}>Phát hành mẫu</button>}
-      {detail.status === "DANG_DUNG" && <button type="button" className="btn secondary" disabled={action.busy}
-        onClick={() => void update({ status: "NGUNG_DUNG" })}>Ngừng dùng</button>}
+      {detail.status === "DANG_DUNG" && !confirmStop && <button type="button" className="btn secondary" disabled={action.busy}
+        onClick={() => setConfirmStop(true)}>Ngừng dùng</button>}
       {detail.template_type === "BENH_AN" && <button type="button" className="btn secondary" disabled={action.busy}
         onClick={() => void update({ sharing: detail.sharing === "CONG_KHAI" ? "RIENG_TU" : "CONG_KHAI" })}>
         {detail.sharing === "CONG_KHAI" ? "Chuyển về riêng tư" : "Chia sẻ công khai"}</button>}

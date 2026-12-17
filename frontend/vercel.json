@@ -6,11 +6,6 @@
   "outputDirectory": "dist",
   "redirects": [
     {
-      "source": "/docs",
-      "destination": "https://github.com/vongola265/DRMAYDAY/tree/backend-merge/scripts/mayday-test",
-      "permanent": false
-    },
-    {
       "source": "/modules/:path*",
       "destination": "/:path*",
       "permanent": true

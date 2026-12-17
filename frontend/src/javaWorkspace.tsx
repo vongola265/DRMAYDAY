@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, Bell, ClipboardList, FileText, LogOut, UserRound, Users } from "lucide-react";
+import { Activity, ClipboardList, FileText, LogOut, UserRound, Users } from "lucide-react";
 import { api, send, token } from "./api";
 import { AccountSettings, PatientSignup } from "./javaAccount";
 import { Administration } from "./javaAdministration";
@@ -7,7 +7,7 @@ import { roles, type Key, type Person } from "./javaCommon";
 import { modulePaths, useJavaModule } from "./javaModuleRoutes";
 import { JavaPatientDirectory, JavaPatientFile, JavaStaffProfile } from "./javaPatients";
 import { PatientRecordAction, RecordWorkspace } from "./javaRecords";
-import { Notifications } from "./javaNotifications";
+import { NotificationBell, Notifications } from "./javaNotifications";
 import { ScoreJournal } from "./javaUas7";
 import { TemplateLibrary } from "./javaTemplates";
 import { ErrorState, Loading, useData } from "./ui";
@@ -76,12 +76,11 @@ export function JavaWorkspace({ login, logo }: {
     { key: "patients", label: patient ? "Hồ sơ của tôi" : "Bệnh nhân", icon: Users, visible: patient || canViewPatients },
     { key: "profile", label: "Thông tin cá nhân", icon: UserRound, visible: true },
     { key: "scores", label: "Nhật ký UAS7", icon: Activity, visible: patient },
-    { key: "notifications", label: "Thông báo", icon: Bell, visible: true },
     { key: "templates", label: admin ? "Bộ câu hỏi sàng lọc" : "Mẫu bệnh án", icon: FileText, visible: admin || doctor },
     { key: "administration", label: "Quản trị", icon: Users, visible: admin },
   ] as const;
   const visible = entries.filter(entry => entry.visible);
-  const hasAccess = (visible.some(entry => entry.key === module) || route.module === "scores" && doctor && !!route.id)
+  const hasAccess = (visible.some(entry => entry.key === module) || module === "notifications" || route.module === "scores" && doctor && !!route.id)
     && !((route.module === "patients" || route.module === "scores") && patient && route.id && route.id !== String(person.id));
 
   return <div className="java-workspace">
@@ -89,6 +88,8 @@ export function JavaWorkspace({ login, logo }: {
     <header className="java-header">
       <div className="java-width java-header-inner">
         <a href={homePath} aria-label="DrMayDay" onClick={event => follow(event, homePath)}>{logo}</a>
+        <NotificationBell onAll={() => navigate(modulePaths.notifications)}
+          onRecord={(id, section) => navigate(recordPath(id, section))} />
         <div className="java-identity"><strong>{person.full_name}</strong><span>{roles[person.role_name] ?? person.role_name}</span></div>
         <button className="btn secondary java-logout" onClick={() => void logout()}><LogOut size={17} /> Đăng xuất</button>
       </div>
@@ -103,7 +104,7 @@ export function JavaWorkspace({ login, logo }: {
       </nav>
       {!hasAccess ? <section className="java-card">
         <h1>{module === "missing" ? "Không tìm thấy màn hình" : "Bạn chưa có quyền mở màn hình này"}</h1>
-        <a href={modulePaths.records} onClick={event => follow(event, modulePaths.records)}>Về bệnh án</a>
+        <p><a className="btn secondary" href={homePath} onClick={event => follow(event, homePath)}>{admin ? "Về trang quản trị" : "Về bệnh án"}</a></p>
       </section> : <>
         {module === "records" && route.module === "records" && <RecordWorkspace person={person} selectedId={route.id} section={route.section} visitId={route.visitId}
           onSelect={(id, section, visitId) => navigate(recordPath(id, section, visitId))}

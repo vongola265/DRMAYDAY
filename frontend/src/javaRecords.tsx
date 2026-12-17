@@ -237,15 +237,17 @@ function RecordPane({ id, person, section, visitId, onSection, onChange, onPatie
     <header className="java-record-summary">
       <div className="java-record-title">
         <span className="java-file-icon"><ClipboardList size={24} aria-hidden="true" /></span>
-        <div><div className="java-record-number">BA-{record.medical_record_id}</div><h2>{recordTitle(record.record_type)}</h2></div>
+        {patient || !record.patient_name
+          ? <div><div className="java-record-number">BA-{record.medical_record_id}</div><h2>{recordTitle(record.record_type)}</h2></div>
+          : <div><div className="java-record-number">{recordTitle(record.record_type)} · BA-{record.medical_record_id}</div><h2>{record.patient_name}</h2></div>}
         <span className="java-status" data-status={record.status}>{statuses[record.status] ?? record.status}</span>
       </div>
       <dl className="java-facts">
-        <div><dt>Bệnh nhân · BN-{record.patient_id}</dt><dd>{onPatient ? <button className="java-patient-link" onClick={() => onPatient(record.patient_id)}>
-          {record.patient_name} <ArrowRight size={14} aria-hidden="true" />
-        </button> : record.patient_name}</dd></div>
+        {patient ? null : <div><dt>Bệnh nhân · BN-{record.patient_id}</dt><dd>{onPatient ? <button className="java-patient-link" onClick={() => onPatient(record.patient_id)}>
+          Xem hồ sơ bệnh nhân <ArrowRight size={14} aria-hidden="true" />
+        </button> : record.patient_name}</dd></div>}
         <div><dt>Bác sĩ phụ trách</dt><dd>{record.assigned_doctor_name
-          ? <>{record.assigned_doctor_name}<small>Mã {record.assigned_doctor_id}</small></>
+          ? record.assigned_doctor_name
           : "Chưa tiếp nhận"}</dd></div>
         {record.created_at && <div><dt>Ngày mở hồ sơ</dt><dd>{date(record.created_at)}</dd></div>}
         <div><dt>Ngày hẹn tái khám</dt><dd>{record.follow_up_date ? date(record.follow_up_date) : "Chưa đặt lịch"}</dd></div>

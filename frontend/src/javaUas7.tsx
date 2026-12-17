@@ -2,6 +2,19 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { api, date, query, send } from "./api";
 import { useAction, type Key } from "./javaCommon";
+
+const WHEAL_LEVELS = [
+  [0, "Không có", "Không thấy nốt sẩn phù"],
+  [1, "Nhẹ", "Dưới 20 nốt"],
+  [2, "Vừa", "Từ 20 đến 50 nốt"],
+  [3, "Nặng", "Trên 50 nốt hoặc mảng lớn"],
+] as const;
+const ITCH_LEVELS = [
+  [0, "Không ngứa", "Không có cảm giác ngứa"],
+  [1, "Nhẹ", "Có ngứa nhưng không khó chịu"],
+  [2, "Vừa", "Khó chịu, chưa ảnh hưởng sinh hoạt"],
+  [3, "Nặng", "Ảnh hưởng sinh hoạt hoặc giấc ngủ"],
+] as const;
 import { ErrorState, Loading, useData } from "./ui";
 
 type Score = { id: Key; medical_record_id?: Key; score_date: string; hss7: Key; iss7: Key; uas7: Key; editable?: boolean };
@@ -125,16 +138,17 @@ export function ScoreJournal({ patientId, editable, onPatient, onRecord }: {
             onInput={event => selectDay(event.currentTarget.value)} /></label>
           {eligibility.error && <ErrorState error={eligibility.error} retry={eligibility.reload} />}
           {canSave ? <>
-            <div className="java-field-grid">
-              {([[hss, setHss, "Mức độ sẩn phù"], [iss, setIss, "Mức độ ngứa"]] as const).map(([value, setter, label]) => (
-                <label key={label}>{label}<select required disabled={action.busy} value={value} onChange={event => {
-                  setter(event.target.value); setSaved("");
-                }}>
-                  <option value="">Chọn điểm</option>
-                  {[0, 1, 2, 3].map(score => <option key={score} value={score}>{score}</option>)}
-                </select></label>
-              ))}
-            </div>
+            {([[hss, setHss, "Mức độ sẩn phù", "hss7", WHEAL_LEVELS], [iss, setIss, "Mức độ ngứa", "iss7", ITCH_LEVELS]] as const).map(([value, setter, label, name, levels]) => (
+              <fieldset key={name} className="java-scale" disabled={action.busy}>
+                <legend>{label} <span>trong 24 giờ qua</span></legend>
+                <div className="java-scale-options">{levels.map(([score, title, hint]) => <label key={score}>
+                  <input type="radio" name={name} value={score} required checked={value === String(score)}
+                    onChange={() => { setter(String(score)); setSaved(""); }} />
+                  <span className="java-scale-score">{score}</span>
+                  <span className="java-scale-text"><strong>{title}</strong><small>{hint}</small></span>
+                </label>)}</div>
+              </fieldset>
+            ))}
             {hss && iss && <p>Tổng điểm ngày <strong>{Number(hss) + Number(iss)}/6</strong></p>}
             <button className="btn primary" disabled={action.busy || data.loading || !!data.error ||
               (!!existing && hss === previousHss && iss === previousIss)}>{action.busy ? "Đang lưu…" : existing ? "Lưu điểm đã sửa" : "Lưu điểm"}</button>
