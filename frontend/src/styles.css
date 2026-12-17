@@ -3113,3 +3113,12 @@ details[open] > summary.java-template-head svg { transform: rotate(180deg); }
 .java-missing-facts { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid #e6eceb; color: #5b6d74; font-size: .85rem; line-height: 1.5; }
 .java-missing-facts strong { color: #44575f; font-weight: 600; }
 .java-visit-doctor { margin: 6px 0; color: #44575f; font-size: .9rem; }
+.java-editor details { padding: 4px 12px; }
+.java-editor details[open] { padding-bottom: 12px; }
+.java-workspace .java-editor details:not(.java-template-group) > summary,
+.java-workspace .java-editor details:not(.java-template-group)[open] > summary { border: 0; background: transparent; padding: 6px 0; margin: 0; min-height: 40px; }
+.java-workspace .java-editor details:not(.java-template-group)[open] > summary { margin-bottom: 8px; border-bottom: 1px solid #e6eceb; border-radius: 0; }
+.java-workspace .java-editor details:not(.java-template-group) > summary:hover { color: #0b6058; }
+.java-rx-table tbody th { background: transparent; }
+.java-facts:empty { display: none; }
+.java-workspace details > .java-editor { margin-top: 0; padding-top: 0; border-top: 0; }
