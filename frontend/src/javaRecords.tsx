@@ -74,19 +74,19 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
   const previous = position > 0 ? rows[position - 1].medical_record_id : undefined;
   const next = position >= 0 && position < rows.length - 1 ? rows[position + 1].medical_record_id : undefined;
   const hasNextPage = page * pageSize < total;
-  const [landing, setLanding] = useState<"first" | "last" | null>(null);
+  const [landing, setLanding] = useState<{ where: "first" | "last"; from: unknown } | null>(null);
   const step = useRef<(direction: -1 | 1) => void>(() => undefined);
   step.current = direction => {
     const target = direction < 0 ? previous : next;
     if (target !== undefined) onSelect(target);
-    else if (direction > 0 && hasNextPage) { setLanding("first"); setPage(page + 1); }
-    else if (direction < 0 && page > 1) { setLanding("last"); setPage(page - 1); }
+    else if (direction > 0 && hasNextPage) { setLanding({ where: "first", from: listing.data }); setPage(page + 1); }
+    else if (direction < 0 && page > 1) { setLanding({ where: "last", from: listing.data }); setPage(page - 1); }
   };
   useEffect(() => {
-    if (!landing || listing.loading || !rows.length) return;
-    onSelect((landing === "first" ? rows[0] : rows[rows.length - 1]).medical_record_id);
+    if (!landing || listing.loading || listing.data === landing.from || !rows.length) return;
+    onSelect((landing.where === "first" ? rows[0] : rows[rows.length - 1]).medical_record_id);
     setLanding(null);
-  }, [landing, listing.loading, rows, onSelect]);
+  }, [landing, listing.loading, listing.data, rows, onSelect]);
   useEffect(() => {
     if (patient) return;
     const keys = (event: KeyboardEvent) => {
