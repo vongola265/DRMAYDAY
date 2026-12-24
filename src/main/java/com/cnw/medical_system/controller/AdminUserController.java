@@ -37,6 +37,13 @@ public class AdminUserController {
         return ApiResponse.success(userService.createUserByAdmin(request));
     }
 
+    public record Assignment(Long branchId, Long departmentId, Long roomId) {}
+
+    @PutMapping("/{id}/assignment")
+    public ApiResponse<UserAdminResponse> reassign(@PathVariable Long id, @RequestBody Assignment assignment) {
+        return ApiResponse.success(userService.reassignStaff(id, assignment.branchId(), assignment.departmentId(), assignment.roomId()));
+    }
+
     // get_list_users - Lấy danh sách người dùng
     @GetMapping
     public UserListResponse getListUsers(
@@ -44,8 +51,11 @@ public class AdminUserController {
             @RequestParam(defaultValue = "20") int limit,
             @RequestParam(name = "role_id", required = false) Long roleId,
             @RequestParam(required = false) String keyword,
-            @RequestParam(name = "is_active", required = false) Integer isActive) {
-        return userService.getListUsers(page, limit, roleId, keyword, isActive);
+            @RequestParam(name = "is_active", required = false) Integer isActive,
+            @RequestParam(name = "branch_id", required = false) Long branchId,
+            @RequestParam(name = "department_id", required = false) Long departmentId,
+            @RequestParam(name = "room_id", required = false) Long roomId) {
+        return userService.getListUsers(page, limit, roleId, keyword, isActive, branchId, departmentId, roomId);
     }
 
     // get_user_detail
@@ -57,7 +67,8 @@ public class AdminUserController {
     // edit_user
     @PutMapping("/{id}")
     public ApiResponse<UserAdminResponse> editUser(@PathVariable Long id,
-            @RequestBody @Valid UpdateUserRequest request) {
+            @RequestBody(required = false) @Valid UpdateUserRequest request) {
+        if (request == null) throw new com.cnw.medical_system.exception.ApiContractException("1002", 400, "Thiếu dữ liệu cập nhật");
         return ApiResponse.success(userService.editUserByAdmin(id, request));
     }
 

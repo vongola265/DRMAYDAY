@@ -1,0 +1,28 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm ci",
+  "buildCommand": "VITE_MAYDAY_BACKEND=java npm run build",
+  "outputDirectory": "dist",
+  "redirects": [
+    {
+      "source": "/modules/:path*",
+      "destination": "/:path*",
+      "permanent": true
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://drmayday-backend-merge.onrender.com/api/:path*"
+    },
+    {
+      "source": "/health",
+      "destination": "https://drmayday-backend-merge.onrender.com/api/v1/health"
+    },
+    {
+      "source": "/((?!api/|health$).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

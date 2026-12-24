@@ -38,6 +38,15 @@ public class UserAdminResponse {
     @JsonProperty("is_active")
     Integer isActive;
 
+    @JsonProperty("branch_id")
+    Long branchId;
+
+    @JsonProperty("department_id")
+    Long departmentId;
+
+    @JsonProperty("room_id")
+    Long roomId;
+
     @JsonProperty("created_at")
     LocalDateTime createdAt;
 }

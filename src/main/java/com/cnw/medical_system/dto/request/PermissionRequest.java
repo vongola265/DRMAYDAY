@@ -20,7 +20,7 @@ import lombok.experimental.FieldDefaults;
 public class PermissionRequest {
     @NotBlank(message = "Tên quyền hạn không được để trống")
     @Size(max = 100, message = "Tên quyền hạn tối đa 100 ký tự")
-    @Pattern(regexp = "^[a-zA-z0-9_-]+$", message = "Tên quyền hạn không được chứa khoảng trắng hoặc ký tự đặc biệt")
+    @Pattern(regexp = "^[a-z0-9_-]+$", message = "Tên quyền hạn không được chứa khoảng trắng hoặc ký tự đặc biệt")
     @JsonProperty("name")
     String name;
 

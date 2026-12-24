@@ -17,6 +17,7 @@ import com.cnw.medical_system.entity.QuyenHan;
 import com.cnw.medical_system.entity.TaiKhoan;
 import com.cnw.medical_system.repository.QuyenHanRepository;
 import com.cnw.medical_system.repository.TaiKhoanRepository;
+import com.cnw.medical_system.repository.VaiTroQuyenHanRepository;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ import lombok.experimental.FieldDefaults;
 public class PermissionService {
     QuyenHanRepository quyenHanRepository;
     TaiKhoanRepository taiKhoanRepository;
+    VaiTroQuyenHanRepository rolePermissions;
     static Pattern XSS_PATTERN = Pattern.compile("(?i)<\\s*/?\\s*(script|iframe|img|svg|object|embed).*?>");
 
     // Api 17: set_permission
@@ -51,6 +53,8 @@ public class PermissionService {
     public PermissionListResponse getAllPermissions() {
         checkAdminPermission();
         List<PermissionResponse> list = quyenHanRepository.findAll(Sort.by("maQuyenHan").ascending()).stream()
+                .filter(permission -> !com.cnw.medical_system.controller.EndpointPermissionController.RULE_GROUP
+                        .equals(permission.getNhomQuyen()))
                 .map(this::toPermissionResponse).toList();
         return PermissionListResponse.builder().data(list).build();
     }
@@ -81,7 +85,6 @@ public class PermissionService {
             validateNoXss(request.getDescription());
             quyenHan.setMoTa(request.getDescription());
         }
-        quyenHan.setThoiDiemCapNhat(LocalDateTime.now());
         quyenHan = quyenHanRepository.save(quyenHan);
         return toPermissionResponse(quyenHan);
     }
@@ -95,6 +98,10 @@ public class PermissionService {
         }
         QuyenHan quyenHan = quyenHanRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Quyền hạn ID " + id + " không tồn tại hoặc đã bị xóa"));
+        if (rolePermissions.existsById_MaQuyenHanAndVaiTro_TenVaiTroIgnoreCase(id, "admin")) {
+            throw new RuntimeException("Không được phép thu hồi quyền của vai trò Admin");
+        }
+        rolePermissions.deletePermissionLinks(id);
         quyenHanRepository.delete(quyenHan);
     }
 

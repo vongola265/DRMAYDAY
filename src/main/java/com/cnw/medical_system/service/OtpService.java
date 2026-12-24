@@ -1,68 +1,53 @@
 package com.cnw.medical_system.service;
 
-import java.time.LocalDateTime;
-import java.util.Map;
-import java.util.Random;
-import java.util.concurrent.ConcurrentHashMap;
-
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-
 import com.cnw.medical_system.exception.ApiContractException;
+import java.security.SecureRandom;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+/** Mã khôi phục mật khẩu: băm SHA-256 và lưu trong makhoiphuc qua các hàm của DB chung. */
 @Service
+@RequiredArgsConstructor
 public class OtpService {
-    private static class OtpData {
-        String code;
-        LocalDateTime expiryTime;
-        int failedAttempts;
+    private final JdbcTemplate jdbc;
+    private final ObjectProvider<OtpDelivery> deliveries;
+    private final SecureRandom random = new SecureRandom();
 
-        OtpData(String code, LocalDateTime expiryTime) {
-            this.code = code;
-            this.expiryTime = expiryTime;
-            this.failedAttempts = 0;
+    @Transactional
+    public void send(String username, String ip) {
+        OtpDelivery delivery = deliveries.getIfAvailable();
+        if (delivery == null) {
+            throw new ApiContractException(HttpStatus.SERVICE_UNAVAILABLE, "9999", "Dịch vụ gửi OTP chưa được cấu hình");
+        }
+        String code = String.valueOf(100000 + random.nextInt(900000));
+        var result = jdbc.queryForMap("""
+                SELECT ket_qua, dia_chi_gui FROM fn_tao_ma_khoi_phuc(?, ?, CAST(? AS inet), interval '10 minutes')
+                """, username, SessionService.sha256(code), ip != null && ip.matches("[0-9a-fA-F:.]{2,45}") ? ip : null);
+        switch (String.valueOf(result.get("ket_qua"))) {
+            case "OK" -> delivery.deliver((String) result.get("dia_chi_gui"), code);
+            case "CHO_GUI_LAI" -> throw new ApiContractException(HttpStatus.TOO_MANY_REQUESTS, "1009",
+                    "Vui lòng chờ 1 phút trước khi yêu cầu mã mới");
+            case "QUA_GIOI_HAN" -> throw new ApiContractException(HttpStatus.FORBIDDEN, "1009",
+                    "Bạn đã yêu cầu OTP quá số lần cho phép");
+            default -> throw new ApiContractException(HttpStatus.NOT_FOUND, "9992", "Số điện thoại chưa được đăng ký trên hệ thống");
         }
     }
 
-    // Key là soDienThoai, Value là thông tin mã otp
-    private final Map<String, OtpData> otpStorage = new ConcurrentHashMap<>();
-    private final Map<String, Integer> requestCount = new ConcurrentHashMap<>();
-
-    // Sinh mã OTP trong 6 chữ số , lưu RAM sống trong 5 phút
-    public String generateOTP(String soDienThoai) {
-        int count = requestCount.getOrDefault(soDienThoai, 0);
-        if (count >= 5) {
-            throw new ApiContractException(HttpStatus.FORBIDDEN, "1009", "Bạn đã yêu cầu OTP quá số lần cho phép");
+    /** Đặt lại mật khẩu nếu mã đúng; trigger của DB tự thu hồi mọi phiên đăng nhập cũ. */
+    @Transactional(noRollbackFor = ApiContractException.class)
+    public void reset(String username, String code, String passwordHash) {
+        String result = jdbc.queryForObject("SELECT fn_dat_lai_mat_khau(?, ?, ?)", String.class,
+                username, SessionService.sha256(code), passwordHash);
+        if (!"OK".equals(result)) {
+            throw new ApiContractException(HttpStatus.BAD_REQUEST, "9993", switch (String.valueOf(result)) {
+                case "HET_HAN" -> "Mã OTP đã hết hạn";
+                case "HET_LUOT" -> "Nhập sai mã OTP quá số lần cho phép";
+                default -> "Mã OTP không chính xác hoặc đã hết hạn";
+            });
         }
-        requestCount.put(soDienThoai, count + 1);
-
-        String otpCode = String.valueOf(100000 + new Random().nextInt(900000));
-        LocalDateTime expiryTime = LocalDateTime.now().plusMinutes(5);
-        otpStorage.put(soDienThoai, new OtpData(otpCode, expiryTime));
-        return otpCode;
-    }
-
-    // xác thực mã OTP; nếu đúng và còn hạn thì xóa mã và trả về true
-    public boolean validateOtp(String soDienThoai, String maOtp) {
-        OtpData otpData = otpStorage.get(soDienThoai);
-        if (otpData == null) {
-            return false;
-        }
-        // Kiểm tra quá hạn 5p chưa
-        if (LocalDateTime.now().isAfter(otpData.expiryTime)) {
-            otpStorage.remove(soDienThoai);
-            return false;
-        }
-        // so khớp mã OTP
-        if (otpData.code.equals(maOtp)) {
-            otpStorage.remove(soDienThoai);// dùng xong xóa ngay
-            requestCount.remove(soDienThoai);
-            return true;
-        }
-        otpData.failedAttempts++;
-        if (otpData.failedAttempts >= 5) {
-            otpStorage.remove(soDienThoai);
-        }
-        return false;
     }
 }

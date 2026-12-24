@@ -27,20 +27,13 @@ public class QuyenHan {
     @Column(name = "mo_ta", columnDefinition = "TEXT")
     String moTa;
 
-    @Column(name = "thoi_diem_tao", nullable = false, updatable = false)
+    @org.hibernate.annotations.Generated(event = {org.hibernate.generator.EventType.INSERT, org.hibernate.generator.EventType.UPDATE})
+    @Column(name = "thoi_diem_tao", insertable = false, updatable = false)
     LocalDateTime thoiDiemTao;
 
-    @Column(name = "thoi_diem_cap_nhat")
+    @org.hibernate.annotations.Generated(event = {org.hibernate.generator.EventType.INSERT, org.hibernate.generator.EventType.UPDATE})
+    @Column(name = "thoi_diem_cap_nhat", insertable = false, updatable = false)
     LocalDateTime thoiDiemCapNhat;
 
-    @PrePersist
-    protected void onCreate() {
-        this.thoiDiemTao = LocalDateTime.now();
-        this.thoiDiemCapNhat = LocalDateTime.now();
-    }
 
-    @PreUpdate
-    protected void onUpdate() {
-        this.thoiDiemCapNhat = LocalDateTime.now();
-    }
 }

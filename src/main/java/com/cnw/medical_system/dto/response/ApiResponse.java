@@ -19,6 +19,14 @@ public class ApiResponse<T> {
         return new ApiResponse<>("1000", "Success", data);
     }
 
+    public static <T> ApiResponse<T> ok(T data) {
+        return success(data);
+    }
+
+    public static <T> ApiResponse<T> created(T data) {
+        return success(data);
+    }
+
     public static ApiResponse<Void> success() {
         return new ApiResponse<>("1000", "Success", null);
     }

@@ -53,6 +53,7 @@ public class UserService {
     BenhNhanRepository benhNhanRepository;
     VaiTroRepository vaiTroRepository;
     UserMapper userMapper;
+    StaffOrganizationService staffOrganization;
     PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     // Api 14: delete_user
@@ -165,6 +166,23 @@ public class UserService {
         return "patient".equalsIgnoreCase(roleName) || "benh_nhan".equalsIgnoreCase(roleName);
     }
 
+    @Transactional
+    public UserAdminResponse reassignStaff(Long id, Long branch, Long department, Long room) {
+        var current = getCurrentAccount();
+        if (current.getVaiTro() == null || !"admin".equalsIgnoreCase(current.getVaiTro().getTenVaiTro())) {
+            throw new com.cnw.medical_system.exception.ApiContractException("1009", 403, "Chỉ quản trị viên được điều chuyển nhân viên");
+        }
+        var target = taiKhoanRepository.findById(id).orElseThrow(() ->
+                new com.cnw.medical_system.exception.ResourceNotFoundException("Không tìm thấy tài khoản"));
+        if (target.getVaiTro() == null || isPatientRole(target.getVaiTro().getTenVaiTro())
+                || branch == null || branch <= 0 || department == null || department <= 0 || (room != null && room <= 0)) {
+            throw new com.cnw.medical_system.exception.ApiContractException("1004", 400, "Nhân viên hoặc đơn vị điều chuyển không hợp lệ");
+        }
+        staffOrganization.validate(branch, department, room);
+        staffOrganization.assign(target.getNguoi().getMaNguoi(), branch, department, room);
+        return staffOrganization.hydrate(userMapper.toUserAdminResponse(target));
+    }
+
     // Api 12 : get_user_detail
     @Transactional(readOnly = true)
     public UserAdminResponse getUserDetail(Long id) {
@@ -179,13 +197,14 @@ public class UserService {
         TaiKhoan taiKhoan = taiKhoanRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Người dùng với ID " + id + " không tồn tại"));
         // 4. Chuyển đổi sang DTO trả về
-        return userMapper.toUserAdminResponse(taiKhoan);
+        return staffOrganization.hydrate(userMapper.toUserAdminResponse(taiKhoan));
     }
 
     // Api 11 : get_list_users - Lấy danh sách người dùng kèm phân trang & lọc đa
     // điều kiện
     @Transactional(readOnly = true)
-    public UserListResponse getListUsers(int page, int limit, Long roleId, String keyword, Integer isActive) {
+    public UserListResponse getListUsers(int page, int limit, Long roleId, String keyword, Integer isActive,
+            Long branchId, Long departmentId, Long roomId) {
         // 1. Kiểm tra quyền Admin
         TaiKhoan currentAccount = getCurrentAccount();
         if (currentAccount.getVaiTro() == null
@@ -203,8 +222,11 @@ public class UserService {
             throw new RuntimeException("Mã vai trò (role_id) phải là số nguyên dương");
         }
         // 3. xây dựng điều kiện lọc động (Specification)
+        boolean byOrganization = branchId != null || departmentId != null || roomId != null;
+        var accountIds = byOrganization ? staffOrganization.accountsAt(branchId, departmentId, roomId) : List.<Long>of();
         Specification<TaiKhoan> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+            if (byOrganization) predicates.add(accountIds.isEmpty() ? cb.disjunction() : root.get("maTaiKhoan").in(accountIds));
             // Nếu lọc theo vai trò
             if (roleId != null) {
                 predicates.add(cb.equal(root.get("vaiTro").get("maVaiTro"), roleId));
@@ -334,7 +356,11 @@ public class UserService {
         if (request.getHoTen() != null)
             nguoi.setHoTen(request.getHoTen().trim());
         if (request.getGioiTinh() != null)
-            nguoi.setGioiTinh(normalizeGender(request.getGioiTinh()));
+            nguoi.setGioiTinh(switch (request.getGioiTinh()) {
+                case "male", "Nam" -> "Nam";
+                case "female", "Nu", "Nữ" -> "Nu";
+                default -> throw new ApiContractException("1004", 400, "Giới tính không hợp lệ");
+            });
         else if (request.getPresentFields().contains("gioiTinh"))
             nguoi.setGioiTinh(null);
         if (request.getNgaySinh() != null)
@@ -343,12 +369,16 @@ public class UserService {
             nguoi.setNgaySinh(LocalDate.of(request.getNamSinh(), 1, 1));
         nguoiRepository.save(nguoi);
 
+        if (taiKhoan.getVaiTro() == null || !isPatientRole(taiKhoan.getVaiTro().getTenVaiTro())) {
+            return userMapper.toProfileResponse(taiKhoan, null);
+        }
+
         // 2. MapStruct tự động cập nhật mọi trường khác null cho 'benhnhan'
         BenhNhan benhNhan = benhNhanRepository.findById(nguoi.getMaNguoi())
                 .orElseGet(() -> BenhNhan.builder().nguoi(nguoi).build());
         userMapper.updateBenhNhan(benhNhan, request);
         if (request.getNgheNghiep() != null)
-            benhNhan.setNgheNghiep((normalizeCareer(request.getNgheNghiep())));
+            benhNhan.setNgheNghiep(request.getNgheNghiep().strip());
         else if (request.getPresentFields().contains("ngheNghiep"))
             benhNhan.setNgheNghiep(null);
         if (request.getPresentFields().contains("danToc") && request.getDanToc() == null)
@@ -364,16 +394,6 @@ public class UserService {
 
         benhNhanRepository.save(benhNhan);
         return userMapper.toProfileResponse(taiKhoan, benhNhan);
-    }
-
-    private String normalizeCareer(String c) {
-        return switch (c.trim().toLowerCase()) {
-            case "cong nhan", "công nhân" -> "Cong nhan";
-            case "nong dan", "nông dân" -> "Nong dan";
-            case "hoc sinh - sinh vien", "học sinh - sinh viên", "sinh viên", "học sinh" -> "Hoc sinh - Sinh vien";
-            case "can bo cong chuc", "cán bộ công chức" -> "Can bo cong chuc";
-            default -> "Khac";
-        };
     }
 
     private String normalizeGender(String g) {

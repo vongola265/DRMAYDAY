@@ -1,17 +1,8 @@
+# Profile cho bộ API test của lớp (scripts/mayday-test): tiền tố /api, OTP ghi ra log.
 server:
-  port: 8081
-  error:
-    include-message: always
   servlet:
     context-path: /api
 
-spring:
-  datasource:
-    url: jdbc:postgresql://localhost:5432/medical_test
-    username: postgres
-    password: 123456
-    driver-class-name: org.postgresql.Driver
-  jpa:
-    hibernate:
-      ddl-auto: validate
-    show-sql: false
+mayday:
+  sms:
+    log-only: true

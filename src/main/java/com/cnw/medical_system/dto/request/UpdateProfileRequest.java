@@ -110,6 +110,7 @@ public class UpdateProfileRequest {
     public void setNguoiNhaHoTenDiaChi(String v) { this.nguoiNhaHoTenDiaChi = v; presentFields.add("nguoiNhaHoTenDiaChi"); }
     public void setNguoiNhaSoDienThoai(String v) { this.nguoiNhaSoDienThoai = v; presentFields.add("nguoiNhaSoDienThoai"); }
 
+
     public boolean hasNoValidFields() {
         return presentFields.isEmpty();
     }
