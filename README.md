@@ -83,3 +83,4 @@ npx vercel deploy --prod --project drmayday-demo --build-env VITE_MAYDAY_BACKEND
 
 Tạo PR từ nhánh làm việc vào nhánh đích đã thống nhất; không commit trực tiếp
 lên `main` hoặc `develop`. Quy chuẩn backend xem tại [GUIDELINES.md](GUIDELINES.md).
+link web deploy : https://drmayday-demo.vercel.app/
