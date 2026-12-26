@@ -214,12 +214,24 @@ export function JavaPatientDirectory({ onSelect }: { onSelect: (id: PatientId) =
   </section>;
 }
 
-export function JavaPagination({ page, next, busy, onPage }: {
-  page: number; next: boolean; busy: boolean; onPage: (page: number) => void;
+export function JavaPagination({ page, next, busy, onPage, totalPages }: {
+  page: number; next: boolean; busy: boolean; onPage: (page: number) => void; totalPages?: number;
 }) {
+  const [draft, setDraft] = useState(String(page));
+  useEffect(() => setDraft(String(page)), [page]);
+  const target = Number(draft);
+  const valid = /^\d+$/.test(draft) && Number.isSafeInteger(target) && target >= 1 && (totalPages == null || target <= totalPages);
   return <nav className="java-patient-pages" aria-label="Phân trang">
     <button className="btn secondary" disabled={page === 1 || busy} onClick={() => onPage(page - 1)}>Trang trước</button>
-    <span aria-live="polite">Trang {page}</span>
+    <form className="java-page-jump" onSubmit={event => {
+      event.preventDefault();
+      if (valid && !busy) onPage(target);
+    }}>
+      <label>Trang <input aria-label="Chọn số trang" type="number" min={1} max={totalPages} step={1}
+        value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} /></label>
+      {totalPages != null && <span>/ {totalPages}</span>}
+      <button className="btn secondary" disabled={busy || !valid || target === page}>Đi đến</button>
+    </form>
     <button className="btn secondary" disabled={!next || busy} onClick={() => onPage(page + 1)}>Trang sau</button>
   </nav>;
 }
