@@ -67,7 +67,29 @@ public class WorkspaceService {
             provinceFilter = String.join(String.valueOf((char) 31), provinces.stream().map(String::strip).toList());
         }
         var rows = patientRows(authorization, keyword, page, size, size + 1, gender, from, to, provinceFilter);
-        return Map.of("items", rows.subList(0, Math.min(size, rows.size())), "has_next", rows.size() > size);
+        long totalRecords = patientCount(keyword, gender, from, to, provinceFilter);
+        long totalPages = Math.max(1L, (totalRecords + size - 1L) / size);
+        return Map.of("items", rows.subList(0, Math.min(size, rows.size())),
+                "has_next", rows.size() > size, "total_records", totalRecords, "total_pages", totalPages);
+    }
+
+    private long patientCount(String keyword, String gender, Integer from, Integer to, String provinces) {
+        return jdbc.queryForObject("""
+                SELECT count(*)
+                FROM benhnhan b JOIN nguoi n ON n.ma_nguoi=b.ma_benh_nhan
+                WHERE (strpos(lower(n.ho_ten), lower(?)) > 0 OR strpos(n.so_dien_thoai, ?) > 0
+                   OR lower('BN-' || b.ma_benh_nhan) = lower(?) OR CAST(b.ma_benh_nhan AS text) = ?
+                   OR lower(b.ma_his) = lower(?))
+                AND (CAST(? AS text) IS NULL OR CASE lower(n.gioi_tinh)
+                   WHEN 'nam' THEN 'male' WHEN 'male' THEN 'male'
+                   WHEN 'nữ' THEN 'female' WHEN 'nu' THEN 'female' WHEN 'female' THEN 'female'
+                   WHEN 'khác' THEN 'other' WHEN 'khac' THEN 'other' WHEN 'kh' THEN 'other'
+                   WHEN 'other' THEN 'other' ELSE 'unknown' END = ANY(string_to_array(?, ',')))
+                AND (CAST(? AS int) IS NULL OR EXTRACT(YEAR FROM n.ngay_sinh) >= ?)
+                AND (CAST(? AS int) IS NULL OR EXTRACT(YEAR FROM n.ngay_sinh) <= ?)
+                AND (CAST(? AS text) IS NULL OR trim(n.dia_chi_tinh_tp)=ANY(string_to_array(?, chr(31))))
+                """, Long.class, keyword.strip(), keyword.strip(), keyword.strip(), keyword.strip(), keyword.strip(),
+                gender, gender, from, from, to, to, provinces, provinces);
     }
 
     private List<Map<String, Object>> patientRows(String authorization, String keyword, int page, int size, int fetch, String gender, Integer from, Integer to, String provinces) {
