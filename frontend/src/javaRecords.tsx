@@ -175,7 +175,7 @@ export function RecordWorkspace({ person, selectedId, section, visitId, onSelect
               <ArrowRight size={16} aria-hidden="true" />
             </button>)}
           </div>
-          {(page > 1 || total > pageSize) && <JavaPagination page={page} next={page * pageSize < total}
+          {(page > 1 || total > pageSize) && <JavaPagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} next={page * pageSize < total}
             busy={listing.loading} onPage={next => { setPage(next); onClearSelection(); }} />}
         </div>
         {selected !== undefined && <div className="java-record-position" ref={detailPosition}>

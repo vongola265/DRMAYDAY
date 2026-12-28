@@ -175,7 +175,7 @@ export function Administration() {
               </tr>;
             })}</tbody>
           </table> : <p className="java-empty">{query ? "Không tìm thấy kết quả phù hợp." : "Chưa có dữ liệu."}</p>}
-        {(page > 1 || total > 10) && <JavaPagination page={page} next={page * 10 < total}
+        {(page > 1 || total > 10) && <JavaPagination page={page} totalPages={Math.max(1, Math.ceil(total / 10))} next={page * 10 < total}
           busy={data.loading} onPage={setPage} />}
         </>}
       </section>

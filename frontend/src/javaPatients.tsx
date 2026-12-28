@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Activity, ArrowLeft, ArrowRight, CalendarDays, ContactRound, MapPin, Plus, Search, SlidersHorizontal, ShieldCheck, UserRound, UsersRound, X } from "lucide-react";
+import { Activity, ArrowLeft, ArrowRight, CalendarDays, ChevronLeft, ChevronRight, ContactRound, MapPin, Plus, Search, SlidersHorizontal, ShieldCheck, UserRound, UsersRound, X } from "lucide-react";
 import { api, date, query, send } from "./api";
 import { items, recordTitle, type Listing } from "./javaCommon";
 import { ErrorState, Loading, useData } from "./ui";
@@ -72,7 +72,7 @@ export function JavaPatientDirectory({ onSelect }: { onSelect: (id: PatientId) =
     const values = new URLSearchParams(query({ keyword: filters.keyword, gender: filters.genders.join(","),
       birth_year_from: filters.from, birth_year_to: filters.to, page, limit: 15 }));
     filters.provinces.forEach(province => values.append("province", province));
-    return api<{ items: PatientSummary[]; has_next: boolean }>("/workspace/patients/page?" + values);
+    return api<{ items: PatientSummary[]; has_next: boolean; total_pages: number; total_records: number }>("/workspace/patients/page?" + values);
   }, [filters, page]);
   const rows = patients.data?.items ?? [];
   const currentYear = new Date().getFullYear();
@@ -209,18 +209,32 @@ export function JavaPatientDirectory({ onSelect }: { onSelect: (id: PatientId) =
           </table> : <p className="java-empty">{filtered ? "Không tìm thấy kết quả phù hợp." : "Chưa có hồ sơ bệnh nhân."}</p>}
         </div>}
       {(page > 1 || patients.data?.has_next) && <JavaPagination page={page} next={patients.data?.has_next === true}
-        busy={patients.loading} onPage={setPage} />}
+        busy={patients.loading} totalPages={patients.data?.total_pages} onPage={setPage} />}
     </>}
   </section>;
 }
 
-export function JavaPagination({ page, next, busy, onPage }: {
-  page: number; next: boolean; busy: boolean; onPage: (page: number) => void;
+export function JavaPagination({ page, next, busy, onPage, totalPages }: {
+  page: number; next: boolean; busy: boolean; onPage: (page: number) => void; totalPages?: number;
 }) {
+  const [draft, setDraft] = useState(String(page));
+  useEffect(() => setDraft(String(page)), [page]);
+  const target = Number(draft);
+  const valid = /^\d+$/.test(draft) && Number.isSafeInteger(target) && target >= 1 && (totalPages == null || target <= totalPages);
   return <nav className="java-patient-pages" aria-label="Phân trang">
-    <button className="btn secondary" disabled={page === 1 || busy} onClick={() => onPage(page - 1)}>Trang trước</button>
-    <span aria-live="polite">Trang {page}</span>
-    <button className="btn secondary" disabled={!next || busy} onClick={() => onPage(page + 1)}>Trang sau</button>
+    <button type="button" className="btn secondary java-page-arrow" aria-label="Trang trước" title="Trang trước"
+      disabled={page === 1 || busy} onClick={() => onPage(page - 1)}><ChevronLeft size={19} aria-hidden="true" /></button>
+    <form className="java-page-jump" onSubmit={event => {
+      event.preventDefault();
+      if (valid && !busy) onPage(target);
+    }}>
+      <label>Trang <input aria-label="Chọn số trang" type="number" min={1} max={totalPages} step={1}
+        value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} /></label>
+      {totalPages != null && <span aria-live="polite">/ {totalPages}</span>}
+      <button type="submit" className="btn secondary java-page-go" disabled={busy || !valid || target === page}>Đi</button>
+    </form>
+    <button type="button" className="btn secondary java-page-arrow" aria-label="Trang sau" title="Trang sau"
+      disabled={!next || busy} onClick={() => onPage(page + 1)}><ChevronRight size={19} aria-hidden="true" /></button>
   </nav>;
 }
 

@@ -78,6 +78,21 @@ async function workspace(page: Page, actor: Actor = 'admin', signedIn = true) {
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 }
+
+test('record pagination jumps directly to a selected page', async ({ page }) => {
+  await workspace(page, 'doctor');
+  await page.route('**/api/v1/medical_records/all?**', async route => {
+    await route.fulfill({ json: { code: '1000', data: { items: [], total: 45 } } });
+  });
+  await page.goto('/records');
+  const jump = page.getByRole('spinbutton', { name: 'Chọn số trang' });
+  await expect(jump).toBeVisible();
+  await jump.fill('3');
+  await page.getByRole('button', { name: 'Đi đến' }).click();
+  await expect(jump).toHaveValue('3');
+  await jump.fill('0');
+  await expect(page.getByRole('button', { name: 'Đi đến' })).toBeDisabled();
+});
 async function separated(page: Page, above: string, below: string, minimum = 16) {
   const a = await page.locator(above).boundingBox(), b = await page.locator(below).boundingBox();
   expect(a).not.toBeNull(); expect(b).not.toBeNull();
